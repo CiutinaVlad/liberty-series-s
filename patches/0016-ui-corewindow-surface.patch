@@ -1,0 +1,84 @@
+diff --git a/glue/rexglue-sdk-main/include/rex/ui/surface.h b/glue/rexglue-sdk-main/include/rex/ui/surface.h
+index a45e67b..60e449a 100644
+--- a/glue/rexglue-sdk-main/include/rex/ui/surface.h
++++ b/glue/rexglue-sdk-main/include/rex/ui/surface.h
+@@ -35,6 +35,8 @@ class Surface {
+     kTypeIndex_Win32Hwnd,
+     // macOS — CAMetalLayer presented via MoltenVK (VK_EXT_metal_surface).
+     kTypeIndex_CAMetalLayer,
++    // UWP / Xbox — Windows.UI.Core.CoreWindow (D3D12 only).
++    kTypeIndex_CoreWindow,
+   };
+   using TypeFlags = uint32_t;
+   enum : TypeFlags {
+@@ -42,6 +44,7 @@ class Surface {
+     kTypeFlag_XcbWindow = TypeFlags(1) << kTypeIndex_XcbWindow,
+     kTypeFlag_Win32Hwnd = TypeFlags(1) << kTypeIndex_Win32Hwnd,
+     kTypeFlag_CAMetalLayer = TypeFlags(1) << kTypeIndex_CAMetalLayer,
++    kTypeFlag_CoreWindow = TypeFlags(1) << kTypeIndex_CoreWindow,
+   };
+ 
+   Surface(const Surface& surface) = delete;
+diff --git a/glue/rexglue-sdk-main/include/rex/ui/surface_win.h b/glue/rexglue-sdk-main/include/rex/ui/surface_win.h
+index 51bb534..9be188f 100644
+--- a/glue/rexglue-sdk-main/include/rex/ui/surface_win.h
++++ b/glue/rexglue-sdk-main/include/rex/ui/surface_win.h
+@@ -43,5 +43,29 @@ class Win32HwndSurface final : public Surface {
+ };
+ #endif
+ 
++// UWP / Xbox: a Windows.UI.Core.CoreWindow, passed as its ABI IUnknown so this
++// header stays free of C++/WinRT. The window publishes its size in physical pixels
++// (it changes with resize / DPI), since querying the CoreWindow needs WinRT.
++class CoreWindowSurface final : public Surface {
++ public:
++  explicit CoreWindowSurface(::IUnknown* core_window, const uint32_t* width_px,
++                             const uint32_t* height_px)
++      : core_window_(core_window), width_px_(width_px), height_px_(height_px) {}
++  TypeIndex GetType() const override { return kTypeIndex_CoreWindow; }
++  ::IUnknown* core_window() const { return core_window_; }
++
++ protected:
++  bool GetSizeImpl(uint32_t& width_out, uint32_t& height_out) const override {
++    width_out = *width_px_;
++    height_out = *height_px_;
++    return width_out && height_out;
++  }
++
++ private:
++  ::IUnknown* core_window_;
++  const uint32_t* width_px_;
++  const uint32_t* height_px_;
++};
++
+ }  // namespace ui
+ }  // namespace rex
+diff --git a/glue/rexglue-sdk-main/src/ui/d3d12/d3d12_presenter.cpp b/glue/rexglue-sdk-main/src/ui/d3d12/d3d12_presenter.cpp
+index 033a3d2..ac6a87d 100644
+--- a/glue/rexglue-sdk-main/src/ui/d3d12/d3d12_presenter.cpp
++++ b/glue/rexglue-sdk-main/src/ui/d3d12/d3d12_presenter.cpp
+@@ -199,6 +199,7 @@ Surface::TypeFlags D3D12Presenter::GetSupportedSurfaceTypes() const {
+ #if WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP | WINAPI_PARTITION_GAMES)
+   types |= Surface::kTypeFlag_Win32Hwnd;
+ #endif
++  types |= Surface::kTypeFlag_CoreWindow;
+   return types;
+ }
+ 
+@@ -431,6 +432,16 @@ D3D12Presenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(Surface& new_sur
+         dxgi_factory->MakeWindowAssociation(surface_hwnd, DXGI_MWA_NO_ALT_ENTER);
+       } break;
+ #endif
++      case Surface::kTypeIndex_CoreWindow: {
++        // CoreWindow swap chains must stretch (DXGI_SCALING_NONE is HWND-only).
++        swap_chain_desc.Scaling = DXGI_SCALING_STRETCH;
++        ::IUnknown* core_window = static_cast<const CoreWindowSurface&>(new_surface).core_window();
++        if (FAILED(dxgi_factory->CreateSwapChainForCoreWindow(
++                direct_queue, core_window, &swap_chain_desc, nullptr, &swap_chain_1))) {
++          REXLOG_ERROR("D3D12Presenter: Failed to create a swap chain for the CoreWindow");
++          return SurfacePaintConnectResult::kFailure;
++        }
++      } break;
+       default:
+         assert_unhandled_case(surface_type);
+         REXLOG_ERROR(
