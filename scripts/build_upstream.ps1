@@ -1,0 +1,50 @@
+# Milestone 1: build LibertyRecomp (upstream/LibertyRecomp) for Windows x64 with clang-cl.
+# Keeps every cache, download and temp file on D: so the C: drive is not touched.
+#
+# Usage (PowerShell):  powershell -ExecutionPolicy Bypass -File D:\liberty-series-s\scripts\build_upstream.ps1
+# Options: -Llvm D:\LLVM  -Cache D:\liberty-cache  -Preset x64-Clang-Release
+param(
+    [string]$Llvm = "D:\LLVM",
+    [string]$Cache = "D:\liberty-cache",
+    [string]$Preset = "x64-Clang-Release",
+    [int]$Jobs = 4
+)
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+$src = Join-Path $root "upstream\LibertyRecomp"
+$log = Join-Path $root "build\upstream-$Preset.log"
+
+if (-not (Test-Path "$Llvm\bin\clang-cl.exe")) { throw "clang-cl not found in $Llvm\bin" }
+if (-not (Test-Path "$src\CMakeLists.txt")) { throw "Run: git submodule update --init --depth 1 upstream/LibertyRecomp" }
+
+# MSVC headers/libs + Windows SDK from the VS 2026 install (VS 2022 has no C++ on this PC).
+$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+$vs = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+if (-not $vs) { throw "No Visual Studio with the C++ x64 tools found" }
+& "$vs\Common7\Tools\Launch-VsDevShell.ps1" -Arch amd64 -HostArch amd64 -SkipAutomaticLocation | Out-Null
+
+# Standalone LLVM first, then VS's CMake and Ninja.
+$env:Path = "$Llvm\bin;$vs\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;$vs\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja;$env:Path"
+
+# vcpkg and temp files on D:.
+foreach ($d in "downloads", "binary", "tmp") { New-Item -ItemType Directory -Force (Join-Path $Cache $d) | Out-Null }
+$env:VCPKG_DOWNLOADS = Join-Path $Cache "downloads"
+$env:VCPKG_DEFAULT_BINARY_CACHE = Join-Path $Cache "binary"
+$env:TEMP = Join-Path $Cache "tmp"
+$env:TMP = $env:TEMP
+
+New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
+Set-Location $src
+Write-Host "clang-cl: $((& clang-cl --version)[0])"
+Write-Host "Log: $log"
+
+cmake --preset $Preset 2>&1 | Tee-Object -FilePath $log
+if ($LASTEXITCODE) { throw "Configure failed ($LASTEXITCODE). See $log" }
+# Ninja build: stopping it (Ctrl+C) keeps finished objects; rerun this script to resume.
+# 4 jobs keeps a 16 GB machine usable.
+cmake --build --preset $Preset --target LibertyRecomp --parallel $Jobs 2>&1 | Tee-Object -FilePath $log -Append
+if ($LASTEXITCODE) { throw "Build failed ($LASTEXITCODE). See $log" }
+
+$exe = Get-ChildItem -Recurse "$src\out\build\$Preset" -Filter *.exe -ErrorAction SilentlyContinue |
+    Where-Object Name -match 'Liberty' | Select-Object -First 1
+Write-Host "`nBuilt: $($exe.FullName)"
