@@ -1,0 +1,26 @@
+diff --git a/glue/rexglue-sdk-main/gta4-recomp/src/gta4_app.h b/glue/rexglue-sdk-main/gta4-recomp/src/gta4_app.h
+index 22adcbd..5b4d612 100644
+--- a/glue/rexglue-sdk-main/gta4-recomp/src/gta4_app.h
++++ b/glue/rexglue-sdk-main/gta4-recomp/src/gta4_app.h
+@@ -1,5 +1,6 @@
+ #pragma once
+ 
++#include <cstdlib>
+ #include <filesystem>
+ #include <memory>
+ #include <string>
+@@ -59,7 +60,13 @@ class GTA4App final : public rex::ReXApp {
+   void OnConfigurePaths(rex::PathConfig& paths) override {
+     std::error_code error;
+     const auto default_user_root = rex::filesystem::GetUserFolder() / std::string(GetName());
+-    const auto liberty_root = rex::filesystem::GetUserFolder() / "LibertyRecomp";
++    // LIBERTY_RECOMP_ROOT overrides the data root (game, saves, cache), e.g. to keep
++    // the 7 GB install off a full system drive; UWP builds point it at LocalState/USB.
++    std::filesystem::path liberty_root = rex::filesystem::GetUserFolder() / "LibertyRecomp";
++    if (const char* override_root = std::getenv("LIBERTY_RECOMP_ROOT");
++        override_root && *override_root) {
++      liberty_root = std::filesystem::u8path(override_root);
++    }
+     liberty_root_ = liberty_root;
+     const bool uses_default_user_root = paths.user_data_root == default_user_root;
+     const bool uses_default_cache_root = paths.cache_root == default_user_root / "cache";

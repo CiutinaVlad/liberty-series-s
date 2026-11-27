@@ -1,0 +1,32 @@
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index bd953eb..2fc75e4 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -11,7 +11,16 @@ if (POLICY CMP0141)
+   set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<IF:$<AND:$<C_COMPILER_ID:MSVC>,$<CXX_COMPILER_ID:MSVC>>,$<$<CONFIG:Debug,RelWithDebInfo>:EditAndContinue>,$<$<CONFIG:Debug,RelWithDebInfo>:ProgramDatabase>>")
+ endif()
+ 
+-set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
++# Liberty Series S: LSS_DYNAMIC_CRT=ON uses the shared CRT (/MD). With the static CRT
++# every DLL (rexruntime, GPU plugins) gets a private runtime, so FILE*/fd handed
++# between them fault; UWP apps use the shared CRT (VCLibs) anyway. Pair it with
++# VCPKG_TARGET_TRIPLET=x64-windows-static-md.
++option(LSS_DYNAMIC_CRT "Use the shared MSVC runtime (/MD)" OFF)
++if(LSS_DYNAMIC_CRT)
++    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
++else()
++    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
++endif()
+ 
+ # Check source prerequisites before project() enters the vcpkg toolchain.
+ include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/DependencyPatches.cmake")
+diff --git a/vcpkg/triplets/x64-windows-static-md.cmake b/vcpkg/triplets/x64-windows-static-md.cmake
+new file mode 100644
+index 0000000..f3e6513
+--- /dev/null
++++ b/vcpkg/triplets/x64-windows-static-md.cmake
+@@ -0,0 +1,4 @@
++# Liberty Series S: static libraries on the shared CRT (/MD), mirroring the
++# x64-windows-static overlay (legacy CMake compatibility for ports).
++include("${CMAKE_CURRENT_LIST_DIR}/../../thirdparty/vcpkg/triplets/x64-windows-static-md.cmake")
++list(APPEND VCPKG_CMAKE_CONFIGURE_OPTIONS "-DCMAKE_POLICY_VERSION_MINIMUM=3.5")

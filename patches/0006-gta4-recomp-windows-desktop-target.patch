@@ -1,0 +1,128 @@
+diff --git a/glue/rexglue-sdk-main/gta4-recomp/CMakeLists.txt b/glue/rexglue-sdk-main/gta4-recomp/CMakeLists.txt
+index 82460ba..d011467 100644
+--- a/glue/rexglue-sdk-main/gta4-recomp/CMakeLists.txt
++++ b/glue/rexglue-sdk-main/gta4-recomp/CMakeLists.txt
+@@ -314,6 +314,123 @@ else()
+     set(GTA4_RECOMP_GENERATED_SOURCES ${GENERATED_SOURCES} PARENT_SCOPE)
+ endif()
+ 
++# Liberty Series S: the RexGlue consumer (same sources as the macOS app) as a
++# Windows desktop executable, linking the generated code from LibertyRecompLib.
++# A stepping stone to the UWP build; LibertyRecomp's own desktop app layer is
++# mid-migration upstream and does not compile.
++option(LSS_GTA4_DESKTOP "Build gta4_desktop (RexGlue GTA IV consumer for Windows)" OFF)
++if(WIN32 AND LSS_GTA4_DESKTOP)
++    if(NOT COMMAND rexglue_configure_target)
++        set(REXGLUE_SHARE_DIR "${REXGLUE_ROOT}/src/ui")
++        include("${REXGLUE_ROOT}/cmake/rexglue_helpers.cmake")
++    endif()
++    set(LSS_PLATFORM_DIR "" CACHE PATH "liberty-series-s platform/ directory (stubs)")
++    add_executable(gta4_desktop WIN32
++        src/main.cpp
++        src/dlc_layout.cpp
++        src/gta4_app.cpp
++        src/gta4_frontend_hooks.cpp
++        src/gta4_font_selection_trace.cpp
++        src/gta4_presentation_options.cpp
++        src/gta4_presentation_hooks.cpp
++        src/gta4_aspect_hooks.cpp
++        src/gta4_quicksave_hooks.cpp
++        src/gta4_input_hooks.cpp
++        src/gta4_sony_feedback.cpp
++        src/gta4_sony_event_hooks.cpp
++        src/gta4_loading_parallax_fix.cpp
++        src/gta4_motion_bridge.cpp
++        src/gta4_motion_hooks.cpp
++        src/gta4_motion_vehicle_hooks.cpp
++        src/gta4_audio_lifetime_trace.cpp
++        src/gta4_audio_ramped_mix.cpp
++        src/gta4_lzx_hooks.cpp
++        src/gta4_multiplayer_64_hooks.cpp
++        src/gta4_online_hooks.cpp
++        src/gta4_native_hooks.cpp
++        src/gta4_population_hooks.cpp
++        src/gta4_streaming_diagnostics.cpp
++        src/gta4_streaming_hooks.cpp
++        src/gta4_touch_coordinator.cpp
++        src/gta4_transition_hooks.cpp
++        src/install/gta4_install_dialog.cpp
++        src/install/gta4_installer.cpp
++        src/install/gta4_rpf_extractor.cpp
++        src/install/gta4_source_inspector.cpp
++        src/legal_screen_trace.cpp
++        src/rpf_button_prompts.cpp
++        src/input/text_chat_dialog.cpp
++        src/input/context_touch_controls.cpp
++        src/input/context_touch_context.cpp
++        src/input/context_touch_camera_hooks.cpp
++        src/input/context_touch_settings.cpp
++        src/input/context_touch_draw.cpp
++        src/input/context_touch_layout.cpp
++        src/input/context_touch_activity.cpp
++        src/input/context_touch_activity_context.cpp
++        src/input/context_touch_activity_layout.cpp
++        src/input/context_touch_overlay.cpp
++        src/gta4_touch_guest_hooks.cpp
++        src/network/gta4_voice_audio.cpp
++        "${CMAKE_CURRENT_SOURCE_DIR}/../thirdparty/crypto/rijndael-alg-fst.c"
++        "${LSS_PLATFORM_DIR}/common/gta4_platform_stubs.cpp"
++    )
++    # Wrapper gta4_init.h that renames guest functions clashing with Win32 names.
++    target_include_directories(gta4_desktop BEFORE PRIVATE
++        "${LSS_PLATFORM_DIR}/common/win32_guest_names")
++    target_include_directories(gta4_desktop PRIVATE
++        ${CMAKE_CURRENT_SOURCE_DIR}/src
++        ${CMAKE_CURRENT_SOURCE_DIR}/generated
++        ${CMAKE_CURRENT_SOURCE_DIR}/../thirdparty/crypto
++        ${CMAKE_CURRENT_SOURCE_DIR}/../thirdparty/imgui
++        ${CMAKE_CURRENT_SOURCE_DIR}/../thirdparty/inja/third_party/include
++    )
++    set_property(SOURCE src/gta4_native_hooks.cpp APPEND PROPERTY INCLUDE_DIRECTORIES
++        "${CMAKE_CURRENT_SOURCE_DIR}/../src")
++    set_source_files_properties(src/gta4_sony_feedback.cpp src/gta4_sony_event_hooks.cpp
++        PROPERTIES COMPILE_DEFINITIONS GTA4_SONY_PRIMARY_PLAYER_ALIAS)
++    target_compile_definitions(gta4_desktop PRIVATE
++        GTA4_TOUCH_PRIMARY_PLAYER_ALIAS=1
++        GTA4_RECOMP_ASSET_XEX="${CMAKE_CURRENT_SOURCE_DIR}/assets/default_v8.xex"
++        GTA4_BUTTON_PROMPT_ASSET_ROOT="${LIBERTY_RECOMP_WORKSPACE_ROOT}/LibertyRecompLib/private/button_prompts"
++        GTA4_RPF_AES_KEY_SOURCE="${LIBERTY_RECOMP_WORKSPACE_ROOT}/LibertyRecompLib/aes_key.bin"
++    )
++    find_package(ZLIB REQUIRED)
++    find_package(CURL REQUIRED)
++    target_link_libraries(gta4_desktop PRIVATE
++        ZLIB::ZLIB
++        CURL::libcurl
++        LibertyRecompLib
++        rex::runtime
++        xxHash::xxhash
++        utf8cpp
++    )
++    # Only the generic Xenos plugin: gta4-native is a Vulkan-only renderer whose shader
++    # overrides need the Vulkan SDK's spirv-val, and the Xbox build will use D3D12.
++    rexglue_configure_target(gta4_desktop GPU_PLUGINS xenos)
++    set_target_properties(gta4_desktop PROPERTIES
++        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/gta4_desktop")
++
++    # Console installer: same code as the install dialog, driven from the command line.
++    add_executable(gta4_install_cli
++        "${LSS_PLATFORM_DIR}/common/gta4_install_cli.cpp"
++        src/install/gta4_installer.cpp
++        src/install/gta4_rpf_extractor.cpp
++        src/install/gta4_source_inspector.cpp
++        src/dlc_layout.cpp
++        "${CMAKE_CURRENT_SOURCE_DIR}/../thirdparty/crypto/rijndael-alg-fst.c"
++    )
++    target_include_directories(gta4_install_cli PRIVATE
++        ${CMAKE_CURRENT_SOURCE_DIR}/src
++        ${CMAKE_CURRENT_SOURCE_DIR}/../thirdparty/crypto)
++    target_compile_definitions(gta4_install_cli PRIVATE
++        GTA4_RECOMP_ASSET_XEX="${CMAKE_CURRENT_SOURCE_DIR}/assets/default_v8.xex"
++        GTA4_RPF_AES_KEY_SOURCE="${LIBERTY_RECOMP_WORKSPACE_ROOT}/LibertyRecompLib/aes_key.bin")
++    target_link_libraries(gta4_install_cli PRIVATE rex::runtime ZLIB::ZLIB xxHash::xxhash utf8cpp)
++    set_target_properties(gta4_install_cli PROPERTIES
++        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/gta4_desktop")
++endif()
++
+ if(TARGET LibertyRecomp AND COMMAND rexglue_stage_dlss_runtime)
+     rexglue_stage_dlss_runtime(LibertyRecomp)
+ endif()

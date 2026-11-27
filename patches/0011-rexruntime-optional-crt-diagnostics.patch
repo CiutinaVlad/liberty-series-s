@@ -1,0 +1,33 @@
+diff --git a/glue/rexglue-sdk-main/src/graphics/CMakeLists.txt b/glue/rexglue-sdk-main/src/graphics/CMakeLists.txt
+index fc224c1..f3d4775 100644
+--- a/glue/rexglue-sdk-main/src/graphics/CMakeLists.txt
++++ b/glue/rexglue-sdk-main/src/graphics/CMakeLists.txt
+@@ -146,6 +146,11 @@ add_library(rexgpu-xenos SHARED
+ )
+ add_library(rex::gpu-xenos ALIAS rexgpu-xenos)
+ rexgpu_configure_plugin(rexgpu-xenos gpu-xenos)
++# Each /MT DLL has its own CRT: install the diagnostics handler here too.
++if(WIN32 AND LSS_CRT_DIAGNOSTICS AND LSS_PLATFORM_DIR)
++    target_sources(rexgpu-xenos PRIVATE "${LSS_PLATFORM_DIR}/common/crt_diagnostics.cpp")
++    target_link_libraries(rexgpu-xenos PRIVATE dbghelp)
++endif()
+ 
+ if(REXGLUE_USE_VULKAN)
+     if(REXGLUE_BUILD_TESTS)
+diff --git a/glue/rexglue-sdk-main/src/system/CMakeLists.txt b/glue/rexglue-sdk-main/src/system/CMakeLists.txt
+index 60ae68e..9a70a94 100644
+--- a/glue/rexglue-sdk-main/src/system/CMakeLists.txt
++++ b/glue/rexglue-sdk-main/src/system/CMakeLists.txt
+@@ -99,6 +99,12 @@ if(REXGLUE_ENABLE_PERF_COUNTERS)
+         $<$<NOT:$<CONFIG:Release>>:REXGLUE_ENABLE_PERF_COUNTERS>)
+ endif()
+ 
++option(LSS_CRT_DIAGNOSTICS "Liberty Series S: log a stack on CRT invalid-parameter failures" OFF)
++if(WIN32 AND LSS_CRT_DIAGNOSTICS AND LSS_PLATFORM_DIR)
++    target_sources(rexruntime PRIVATE "${LSS_PLATFORM_DIR}/common/crt_diagnostics.cpp")
++    target_link_libraries(rexruntime PRIVATE dbghelp)
++endif()
++
+ if(WIN32)
+     target_link_libraries(rexruntime PRIVATE ws2_32)
+     target_compile_definitions(rexruntime PUBLIC NOMINMAX WIN32_LEAN_AND_MEAN)

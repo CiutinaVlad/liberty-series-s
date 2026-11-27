@@ -1,4 +1,4 @@
-# Milestone 1: build LibertyRecomp (upstream/LibertyRecomp) for Windows x64 with clang-cl.
+﻿# Milestone 1: build LibertyRecomp (upstream/LibertyRecomp) for Windows x64 with clang-cl.
 # Keeps every cache, download and temp file on D: so the C: drive is not touched.
 #
 # Usage (PowerShell):  powershell -ExecutionPolicy Bypass -File D:\liberty-series-s\scripts\build_upstream.ps1
@@ -7,7 +7,9 @@ param(
     [string]$Llvm = "D:\LLVM",
     [string]$Cache = "D:\liberty-cache",
     [string]$Preset = "x64-Clang-Release",
-    [int]$Jobs = 4
+    [int]$Jobs = 4,
+    [switch]$Diagnostics,              # stack traces on CRT failures + PDBs (relink only)
+    [string]$Target = "gta4_desktop"   # LibertyRecomp = upstream desktop app (broken upstream)
 )
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
@@ -97,12 +99,14 @@ $ErrorActionPreference = "Continue"
 # VS 2026) has removed; cmake/compat provides a FindPythonInterp shim over FindPython3.
 $py = (Get-Command python -ErrorAction SilentlyContinue).Source
 $compat = (Join-Path $root "cmake\compat") -replace '\\', '/'
-cmake --preset $Preset -DUSE_CRYPTO=BCrypt "-DCMAKE_MODULE_PATH=$compat" "-DPYTHON_EXECUTABLE=$py" 2>&1 | Tee-Object -FilePath $log
+$diagArgs = if ($Diagnostics) { @("-DLSS_CRT_DIAGNOSTICS=ON", "-DCMAKE_EXE_LINKER_FLAGS=/DEBUG", "-DCMAKE_SHARED_LINKER_FLAGS=/DEBUG") } else { @("-DLSS_CRT_DIAGNOSTICS=OFF") }
+$platform = (Join-Path $root "platform") -replace '\\', '/'
+cmake --preset $Preset -DUSE_CRYPTO=BCrypt -DLSS_GTA4_DESKTOP=ON -DLSS_D3D12=ON -DLSS_DYNAMIC_CRT=ON -DVCPKG_TARGET_TRIPLET=x64-windows-static-md "-DLSS_PLATFORM_DIR=$platform" $diagArgs "-DCMAKE_MODULE_PATH=$compat" "-DPYTHON_EXECUTABLE=$py" 2>&1 | Tee-Object -FilePath $log
 if ($LASTEXITCODE) { throw "Configure failed ($LASTEXITCODE). See $log" }
 # Ninja build: stopping it (Ctrl+C) keeps finished objects; rerun this script to resume.
 # 4 jobs keeps a 16 GB machine usable.
 # "-k 0": keep compiling other files after an error, so one run shows every failure.
-cmake --build --preset $Preset --target LibertyRecomp --parallel $Jobs -- -k 0 2>&1 | Tee-Object -FilePath $log -Append
+cmake --build --preset $Preset --target $Target --parallel $Jobs -- -k 0 2>&1 | Tee-Object -FilePath $log -Append
 if ($LASTEXITCODE) { throw "Build failed ($LASTEXITCODE). See $log" }
 
 $exe = Get-ChildItem -Recurse "$src\out\build\$Preset" -Filter *.exe -ErrorAction SilentlyContinue |

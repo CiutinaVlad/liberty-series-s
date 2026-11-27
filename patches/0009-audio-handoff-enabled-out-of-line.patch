@@ -1,0 +1,27 @@
+diff --git a/glue/rexglue-sdk-main/include/rex/audio/handoff_trace.h b/glue/rexglue-sdk-main/include/rex/audio/handoff_trace.h
+index a0737b9..af8aaab 100644
+--- a/glue/rexglue-sdk-main/include/rex/audio/handoff_trace.h
++++ b/glue/rexglue-sdk-main/include/rex/audio/handoff_trace.h
+@@ -13,7 +13,9 @@
+ 
+ namespace rex::audio::handoff {
+ extern std::atomic<bool> enabled;
+-inline bool Enabled() noexcept { return enabled.load(std::memory_order_acquire); }
++// Out of line: rexruntime is a DLL built with WINDOWS_EXPORT_ALL_SYMBOLS, which
++// exports functions but not data, so code outside the DLL cannot read `enabled`.
++bool Enabled() noexcept;
+ inline uint64_t Clock() noexcept {
+   return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
+       std::chrono::steady_clock::now().time_since_epoch()).count());
+diff --git a/glue/rexglue-sdk-main/src/audio/handoff_trace.inc b/glue/rexglue-sdk-main/src/audio/handoff_trace.inc
+index 706fbbb..566c3b1 100644
+--- a/glue/rexglue-sdk-main/src/audio/handoff_trace.inc
++++ b/glue/rexglue-sdk-main/src/audio/handoff_trace.inc
+@@ -15,6 +15,7 @@
+ 
+ namespace rex::audio::handoff {
+ std::atomic<bool> enabled{false};
++bool Enabled() noexcept { return enabled.load(std::memory_order_acquire); }
+ namespace {
+ struct Event {
+   const char* point=nullptr;

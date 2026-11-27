@@ -1,0 +1,13 @@
+diff --git a/LibertyRecompLib/CMakeLists.txt b/LibertyRecompLib/CMakeLists.txt
+index d6f08fa..0ff0628 100644
+--- a/LibertyRecompLib/CMakeLists.txt
++++ b/LibertyRecompLib/CMakeLists.txt
+@@ -104,5 +104,7 @@ target_include_directories(LibertyRecompLib PRIVATE
+ 
+ # RexGlue generated code needs access to RexGlue SDK headers
+ if(TARGET rexcore)
+-    target_link_libraries(LibertyRecompLib PRIVATE rexcore rexruntime rexkernel)
++    # rexkernel no longer exists as a target (merged into rexruntime); as a plain name
++    # it turns into a missing rexkernel.lib at link time.
++    target_link_libraries(LibertyRecompLib PRIVATE rexcore rexruntime)
+ endif()

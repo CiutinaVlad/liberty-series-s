@@ -1,0 +1,20 @@
+diff --git a/glue/CMakeLists.txt b/glue/CMakeLists.txt
+index 271e13b..849f518 100644
+--- a/glue/CMakeLists.txt
++++ b/glue/CMakeLists.txt
+@@ -1,5 +1,13 @@
+-set(REXGLUE_USE_VULKAN ON CACHE BOOL "" FORCE)
+-set(REXGLUE_USE_D3D12 OFF CACHE BOOL "" FORCE)
++# Liberty Series S: D3D12 only on Windows (RexGlue's own Windows default, and what
++# the Xbox UWP build needs); LibertyRecomp upstream forces Vulkan everywhere.
++option(LSS_D3D12 "Use RexGlue's D3D12 backend instead of Vulkan" OFF)
++if(WIN32 AND LSS_D3D12)
++    set(REXGLUE_USE_VULKAN OFF CACHE BOOL "" FORCE)
++    set(REXGLUE_USE_D3D12 ON CACHE BOOL "" FORCE)
++else()
++    set(REXGLUE_USE_VULKAN ON CACHE BOOL "" FORCE)
++    set(REXGLUE_USE_D3D12 OFF CACHE BOOL "" FORCE)
++endif()
+ set(REXGLUE_ENABLE_FIDELITYFX OFF CACHE BOOL "Enable optional FidelityFX temporal providers")
+ set(REXGLUE_BUILD_TESTS OFF CACHE BOOL "")
+ 

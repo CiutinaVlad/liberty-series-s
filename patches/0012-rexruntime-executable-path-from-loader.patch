@@ -1,0 +1,27 @@
+diff --git a/glue/rexglue-sdk-main/src/core/filesystem_win.cpp b/glue/rexglue-sdk-main/src/core/filesystem_win.cpp
+index c5a2c5d..11ae1d4 100644
+--- a/glue/rexglue-sdk-main/src/core/filesystem_win.cpp
++++ b/glue/rexglue-sdk-main/src/core/filesystem_win.cpp
+@@ -43,9 +43,19 @@ std::filesystem::path to_path(const std::u16string_view source) {
+ namespace filesystem {
+ 
+ std::filesystem::path GetExecutablePath() {
+-  wchar_t* path;
+-  auto error = _get_wpgmptr(&path);
+-  return !error ? std::filesystem::path(path) : std::filesystem::path();
++  // Not _get_wpgmptr: this code lives in rexruntime.dll with its own static CRT,
++  // whose _wpgmptr is never set (only the EXE's CRT runs wmain startup), so the
++  // CRT raised an invalid-parameter fast-fail. Ask the loader instead.
++  std::wstring path(MAX_PATH, L'\0');
++  for (;;) {
++    const DWORD length = GetModuleFileNameW(nullptr, path.data(), DWORD(path.size()));
++    if (length == 0) return {};
++    if (length < path.size()) {
++      path.resize(length);
++      return std::filesystem::path(path);
++    }
++    path.resize(path.size() * 2);
++  }
+ }
+ 
+ std::filesystem::path GetExecutableFolder() {
