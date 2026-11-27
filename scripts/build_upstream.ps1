@@ -9,6 +9,7 @@ param(
     [string]$Preset = "x64-Clang-Release",
     [int]$Jobs = 4,
     [switch]$Diagnostics,              # stack traces on CRT failures + PDBs (relink only)
+    [switch]$NoConfigure,              # skip "cmake --preset" (ninja re-runs CMake itself if needed)
     [string]$Target = "gta4_desktop"   # LibertyRecomp = upstream desktop app (broken upstream)
 )
 $ErrorActionPreference = "Stop"
@@ -101,8 +102,10 @@ $py = (Get-Command python -ErrorAction SilentlyContinue).Source
 $compat = (Join-Path $root "cmake\compat") -replace '\\', '/'
 $diagArgs = if ($Diagnostics) { @("-DLSS_CRT_DIAGNOSTICS=ON", "-DCMAKE_EXE_LINKER_FLAGS=/DEBUG", "-DCMAKE_SHARED_LINKER_FLAGS=/DEBUG") } else { @("-DLSS_CRT_DIAGNOSTICS=OFF") }
 $platform = (Join-Path $root "platform") -replace '\\', '/'
+if (-not $NoConfigure) {
 cmake --preset $Preset -DUSE_CRYPTO=BCrypt -DLSS_GTA4_DESKTOP=ON -DLSS_D3D12=ON -DLSS_DYNAMIC_CRT=ON -DVCPKG_TARGET_TRIPLET=x64-windows-static-md "-DLSS_PLATFORM_DIR=$platform" $diagArgs "-DCMAKE_MODULE_PATH=$compat" "-DPYTHON_EXECUTABLE=$py" 2>&1 | Tee-Object -FilePath $log
 if ($LASTEXITCODE) { throw "Configure failed ($LASTEXITCODE). See $log" }
+}
 # Ninja build: stopping it (Ctrl+C) keeps finished objects; rerun this script to resume.
 # 4 jobs keeps a 16 GB machine usable.
 # "-k 0": keep compiling other files after an error, so one run shows every failure.

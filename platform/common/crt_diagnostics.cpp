@@ -107,8 +107,18 @@ LONG WINAPI Unhandled(EXCEPTION_POINTERS* info) {
     std::fprintf(out, "Unhandled exception 0x%08lX at %p", record->ExceptionCode,
                  record->ExceptionAddress);
     if (record->ExceptionCode == EXCEPTION_ACCESS_VIOLATION && record->NumberParameters >= 2) {
+      const auto target = static_cast<uintptr_t>(record->ExceptionInformation[1]);
       std::fprintf(out, " (%s 0x%llx)", record->ExceptionInformation[0] == 1 ? "write" : "read",
-                   static_cast<unsigned long long>(record->ExceptionInformation[1]));
+                   static_cast<unsigned long long>(target));
+      MEMORY_BASIC_INFORMATION mbi{};
+      if (VirtualQuery(reinterpret_cast<void*>(target), &mbi, sizeof(mbi))) {
+        std::fprintf(out,
+                     "\n  page: base=%p alloc_base=%p region=0x%llx state=0x%lx protect=0x%lx "
+                     "alloc_protect=0x%lx type=0x%lx",
+                     mbi.BaseAddress, mbi.AllocationBase,
+                     static_cast<unsigned long long>(mbi.RegionSize), mbi.State, mbi.Protect,
+                     mbi.AllocationProtect, mbi.Type);
+      }
     }
     std::fprintf(out, ". Stack:\n");
     WriteContextStack(out, info);
