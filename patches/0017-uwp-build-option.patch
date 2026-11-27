@@ -1,0 +1,160 @@
+diff --git a/glue/rexglue-sdk-main/cmake/rexglue_helpers.cmake b/glue/rexglue-sdk-main/cmake/rexglue_helpers.cmake
+index 88f339e..34d509c 100644
+--- a/glue/rexglue-sdk-main/cmake/rexglue_helpers.cmake
++++ b/glue/rexglue-sdk-main/cmake/rexglue_helpers.cmake
+@@ -181,9 +181,17 @@ endfunction()
+ function(rexglue_configure_target target_name)
+     cmake_parse_arguments(ARG "" "" "GPU_PLUGINS" ${ARGN})
+ 
+-    target_sources(${target_name} PRIVATE
+-        ${REXGLUE_SHARE_DIR}/windowed_app_main_sdl.cpp
+-        ${REXGLUE_SHARE_DIR}/rex_app.cpp)
++    if(LSS_UWP)
++        # Liberty Series S: CoreApplication entry point instead of SDL's.
++        target_sources(${target_name} PRIVATE
++            "${LSS_PLATFORM_DIR}/uwp/corewindow_main.cpp"
++            ${REXGLUE_SHARE_DIR}/rex_app.cpp)
++        target_include_directories(${target_name} PRIVATE "${LSS_PLATFORM_DIR}/uwp")
++    else()
++        target_sources(${target_name} PRIVATE
++            ${REXGLUE_SHARE_DIR}/windowed_app_main_sdl.cpp
++            ${REXGLUE_SHARE_DIR}/rex_app.cpp)
++    endif()
+ 
+     target_compile_definitions(${target_name} PRIVATE
+         REXGLUE_BUILD_CONFIG="$<CONFIG>")
+diff --git a/glue/rexglue-sdk-main/src/audio/CMakeLists.txt b/glue/rexglue-sdk-main/src/audio/CMakeLists.txt
+index 9ece70b..6bf3602 100644
+--- a/glue/rexglue-sdk-main/src/audio/CMakeLists.txt
++++ b/glue/rexglue-sdk-main/src/audio/CMakeLists.txt
+@@ -15,6 +15,12 @@ add_library(rexaudio OBJECT
+     sdl/sdl_audio_driver.cpp
+ )
+ add_library(rex::audio ALIAS rexaudio)
++if(LSS_UWP)
++    # Liberty Series S: no SDL audio in UWP builds (NOP audio until an XAudio2 driver lands).
++    get_target_property(_lss_audio_sources rexaudio SOURCES)
++    list(REMOVE_ITEM _lss_audio_sources sdl/sdl_audio_system.cpp sdl/sdl_audio_driver.cpp)
++    set_property(TARGET rexaudio PROPERTY SOURCES ${_lss_audio_sources})
++endif()
+ 
+ if(APPLE AND NOT CMAKE_SYSTEM_NAME STREQUAL "iOS")
+     target_sources(rexaudio PRIVATE
+diff --git a/glue/rexglue-sdk-main/src/input/CMakeLists.txt b/glue/rexglue-sdk-main/src/input/CMakeLists.txt
+index 7016987..ce116cb 100644
+--- a/glue/rexglue-sdk-main/src/input/CMakeLists.txt
++++ b/glue/rexglue-sdk-main/src/input/CMakeLists.txt
+@@ -17,7 +17,11 @@ target_include_directories(rexinput PUBLIC
+     $<BUILD_INTERFACE:${PROJECT_SOURCE_DIR}/include>
+     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>
+ )
+-if(WIN32)
++if(LSS_UWP)
++    # Liberty Series S: controllers via XInput (xinputuap) in UWP builds.
++    target_sources(rexinput PRIVATE xinput/xinput_input_driver.cpp)
++    target_link_libraries(rexinput PRIVATE xinputuap)
++elseif(WIN32)
+     target_sources(rexinput PRIVATE sdl/sdl_input_driver.cpp sdl/physical_device_inventory.cpp xinput/xinput_input_driver.cpp)
+ elseif(CMAKE_SYSTEM_NAME STREQUAL "Switch")
+     target_sources(rexinput PRIVATE switch/switch_input_driver.cpp)
+diff --git a/glue/rexglue-sdk-main/src/input/input_system.cpp b/glue/rexglue-sdk-main/src/input/input_system.cpp
+index b2b99ec..7edf2ef 100644
+--- a/glue/rexglue-sdk-main/src/input/input_system.cpp
++++ b/glue/rexglue-sdk-main/src/input/input_system.cpp
+@@ -24,7 +24,9 @@
+ #if REX_PLATFORM_NX
+ #include "switch/switch_input_driver.h"
+ #else
++#if !LSS_UWP
+ #include <rex/input/sdl/sdl_input_driver.h>
++#endif
+ #include <rex/input/xinput/xinput_input_driver.h>
+ #endif
+ #include <rex/logging.h>
+@@ -356,6 +358,10 @@ std::unique_ptr<InputSystem> CreateDefaultInputSystem(bool tool_mode) {
+ #if REX_PLATFORM_NX
+     auto switch_driver = std::make_unique<nx::SwitchInputDriver>(nullptr, 0);
+     if (switch_driver->Setup() == X_STATUS_SUCCESS) input->AddDriver(std::move(switch_driver));
++#elif LSS_UWP
++    // Liberty Series S UWP: XInput (xinputuap) is the only controller source.
++    auto xinput_driver = std::make_unique<xinput::XinputInputDriver>(nullptr, 0);
++    if (xinput_driver->Setup() == X_STATUS_SUCCESS) input->AddDriver(std::move(xinput_driver));
+ #else
+     const bool expose_sdl_gamepad_state = REXCVAR_GET(input_backend) == "sdl";
+     auto sdl_driver = std::make_unique<sdl::SDLInputDriver>(nullptr, 0, expose_sdl_gamepad_state);
+diff --git a/glue/rexglue-sdk-main/src/ui/CMakeLists.txt b/glue/rexglue-sdk-main/src/ui/CMakeLists.txt
+index 377172d..1a9317b 100644
+--- a/glue/rexglue-sdk-main/src/ui/CMakeLists.txt
++++ b/glue/rexglue-sdk-main/src/ui/CMakeLists.txt
+@@ -20,6 +20,12 @@ set(REXUI_CORE_SOURCES
+     windowed_app_context_sdl.cpp
+ )
+ 
++if(LSS_UWP)
++    # Liberty Series S: CoreWindow window/app context instead of SDL3.
++    list(REMOVE_ITEM REXUI_CORE_SOURCES window_sdl.cpp windowed_app_context_sdl.cpp)
++    list(APPEND REXUI_CORE_SOURCES "${LSS_PLATFORM_DIR}/uwp/rex_corewindow.cpp")
++endif()
++
+ # Optional overlay dialogs
+ set(REXUI_OVERLAY_SOURCES
+     overlay/achievement_icon_cache.cpp
+@@ -178,6 +184,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
+     )
+ endif()
+ 
++# presenter.cpp uses DXGI on Windows (UI vblank tick) even in Vulkan-only builds.
++if(WIN32 AND NOT REXGLUE_USE_D3D12)
++    target_link_libraries(rexui PUBLIC dxgi dxguid)
++endif()
++
+ # D3D12 backend dependencies
+ if(REXGLUE_USE_D3D12)
+     target_link_libraries(rexui PUBLIC
+diff --git a/glue/rexglue-sdk-main/src/ui/rex_app.cpp b/glue/rexglue-sdk-main/src/ui/rex_app.cpp
+index be7f1a7..85fea73 100644
+--- a/glue/rexglue-sdk-main/src/ui/rex_app.cpp
++++ b/glue/rexglue-sdk-main/src/ui/rex_app.cpp
+@@ -29,8 +29,12 @@
+ #if REX_PLATFORM_MAC && !REX_PLATFORM_IOS
+ #include <rex/audio/coreaudio/coreaudio_audio_system.h>
+ #else
++#if LSS_UWP
++#include <rex/audio/nop/nop_audio_system.h>
++#else
+ #include <rex/audio/sdl/sdl_audio_system.h>
+ #endif
++#endif
+ #include <rex/input/input_system.h>
+ #include <rex/input/input_trace.h>
+ #include <rex/kernel/init.h>
+@@ -361,6 +365,8 @@ bool ReXApp::SetupPresentation() {
+   config_.gpu_plugin = REXCVAR_GET(gpu_plugin);
+ #if REX_PLATFORM_MAC && !REX_PLATFORM_IOS
+   config_.audio_factory = REX_AUDIO_BACKEND(rex::audio::coreaudio::CoreAudioAudioSystem);
++#elif LSS_UWP
++  config_.audio_factory = REX_AUDIO_BACKEND(rex::audio::nop::NopAudioSystem);
+ #else
+   config_.audio_factory = REX_AUDIO_BACKEND(rex::audio::sdl::SDLAudioSystem);
+ #endif
+diff --git a/glue/rexglue-sdk-main/thirdparty/CMakeLists.txt b/glue/rexglue-sdk-main/thirdparty/CMakeLists.txt
+index 6c58b3d..2802d81 100644
+--- a/glue/rexglue-sdk-main/thirdparty/CMakeLists.txt
++++ b/glue/rexglue-sdk-main/thirdparty/CMakeLists.txt
+@@ -304,7 +304,15 @@ if(UNIX AND NOT APPLE)
+     set(SDL_PIPEWIRE_SHARED   ON  CACHE BOOL "" FORCE)
+ endif()
+ 
+-add_subdirectory(sdl3)
++if(LSS_UWP)
++    # Liberty Series S: no SDL3 in UWP builds; a shim covers the few calls left.
++    add_library(lss_sdl_uwp_shim STATIC "${LSS_PLATFORM_DIR}/uwp/sdl_uwp_shim.cpp")
++    target_include_directories(lss_sdl_uwp_shim PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/sdl3/include")
++    add_library(SDL3::SDL3 ALIAS lss_sdl_uwp_shim)
++    add_library(SDL3::SDL3-static ALIAS lss_sdl_uwp_shim)
++else()
++    add_subdirectory(sdl3)
++endif()
+ 
+ #=============================================================================
+ # DXC API headers (vendored from DirectXShaderCompiler, runtime-loaded)

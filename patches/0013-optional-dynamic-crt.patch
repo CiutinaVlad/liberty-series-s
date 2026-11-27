@@ -1,8 +1,8 @@
 diff --git a/CMakeLists.txt b/CMakeLists.txt
-index bd953eb..2fc75e4 100644
+index bd953eb..7ea499c 100644
 --- a/CMakeLists.txt
 +++ b/CMakeLists.txt
-@@ -11,7 +11,16 @@ if (POLICY CMP0141)
+@@ -11,7 +11,32 @@ if (POLICY CMP0141)
    set(CMAKE_MSVC_DEBUG_INFORMATION_FORMAT "$<IF:$<AND:$<C_COMPILER_ID:MSVC>,$<CXX_COMPILER_ID:MSVC>>,$<$<CONFIG:Debug,RelWithDebInfo>:EditAndContinue>,$<$<CONFIG:Debug,RelWithDebInfo>:ProgramDatabase>>")
  endif()
  
@@ -12,6 +12,22 @@ index bd953eb..2fc75e4 100644
 +# between them fault; UWP apps use the shared CRT (VCLibs) anyway. Pair it with
 +# VCPKG_TARGET_TRIPLET=x64-windows-static-md.
 +option(LSS_DYNAMIC_CRT "Use the shared MSVC runtime (/MD)" OFF)
++
++# Liberty Series S: UWP (Xbox) build. No SDL3 (CoreWindow UI, XInput, NOP audio),
++# app-container linking against WindowsApp.lib and the store CRT. Needs LSS_DYNAMIC_CRT.
++option(LSS_UWP "Build the RexGlue GTA IV app as a UWP app (Xbox)" OFF)
++if(LSS_UWP)
++    add_compile_definitions(LSS_UWP=1)
++    set(_lss_sdk_include "$ENV{WindowsSdkDir}Include/$ENV{WindowsSDKVersion}")
++    string(REPLACE "\\" "/" _lss_sdk_include "${_lss_sdk_include}")
++    include_directories(SYSTEM "${_lss_sdk_include}cppwinrt")
++    set(_lss_store_crt "$ENV{VCToolsInstallDir}lib/x64/store")
++    string(REPLACE "\\" "/" _lss_store_crt "${_lss_store_crt}")
++    set(CMAKE_C_STANDARD_LIBRARIES "WindowsApp.lib" CACHE STRING "" FORCE)
++    set(CMAKE_CXX_STANDARD_LIBRARIES "WindowsApp.lib" CACHE STRING "" FORCE)
++    add_link_options("/LIBPATH:${_lss_store_crt}")
++    add_link_options("$<$<STREQUAL:$<TARGET_PROPERTY:TYPE>,EXECUTABLE>:/APPCONTAINER>")
++endif()
 +if(LSS_DYNAMIC_CRT)
 +    set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
 +else()

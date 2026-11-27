@@ -10,6 +10,7 @@ param(
     [int]$Jobs = 4,
     [switch]$Diagnostics,              # stack traces on CRT failures + PDBs (relink only)
     [switch]$NoConfigure,              # skip "cmake --preset" (ninja re-runs CMake itself if needed)
+    [switch]$Uwp,                      # UWP/Xbox build in out\build\<preset>-UWP (no SDL, app container)
     [string]$Target = "gta4_desktop"   # LibertyRecomp = upstream desktop app (broken upstream)
 )
 $ErrorActionPreference = "Stop"
@@ -102,17 +103,20 @@ $py = (Get-Command python -ErrorAction SilentlyContinue).Source
 $compat = (Join-Path $root "cmake\compat") -replace '\\', '/'
 $diagArgs = if ($Diagnostics) { @("-DLSS_CRT_DIAGNOSTICS=ON", "-DCMAKE_EXE_LINKER_FLAGS=/DEBUG", "-DCMAKE_SHARED_LINKER_FLAGS=/DEBUG") } else { @("-DLSS_CRT_DIAGNOSTICS=OFF") }
 $platform = (Join-Path $root "platform") -replace '\\', '/'
+$binDir = Join-Path $src "out\build\$Preset"
+$uwpArgs = @()
+if ($Uwp) { $binDir = "$binDir-UWP"; $uwpArgs = @("-B", $binDir, "-DLSS_UWP=ON"); $log = $log -replace '\.log$', '-UWP.log' }
 if ($NoConfigure) { Remove-Item $log -ErrorAction SilentlyContinue }
 if (-not $NoConfigure) {
-cmake --preset $Preset -DUSE_CRYPTO=BCrypt -DLSS_GTA4_DESKTOP=ON -DLSS_D3D12=ON -DLSS_DYNAMIC_CRT=ON -DVCPKG_TARGET_TRIPLET=x64-windows-static-md "-DLSS_PLATFORM_DIR=$platform" $diagArgs "-DCMAKE_MODULE_PATH=$compat" "-DPYTHON_EXECUTABLE=$py" 2>&1 | Tee-Object -FilePath $log
+cmake --preset $Preset -DUSE_CRYPTO=BCrypt -DLSS_GTA4_DESKTOP=ON -DLSS_D3D12=ON -DLSS_DYNAMIC_CRT=ON -DVCPKG_TARGET_TRIPLET=x64-windows-static-md "-DLSS_PLATFORM_DIR=$platform" $diagArgs "-DCMAKE_MODULE_PATH=$compat" "-DPYTHON_EXECUTABLE=$py" $uwpArgs 2>&1 | Tee-Object -FilePath $log
 if ($LASTEXITCODE) { throw "Configure failed ($LASTEXITCODE). See $log" }
 }
 # Ninja build: stopping it (Ctrl+C) keeps finished objects; rerun this script to resume.
 # 4 jobs keeps a 16 GB machine usable.
 # "-k 0": keep compiling other files after an error, so one run shows every failure.
-cmake --build --preset $Preset --target $Target --parallel $Jobs -- -k 0 2>&1 | Tee-Object -FilePath $log -Append
+cmake --build $binDir --target $Target --parallel $Jobs -- -k 0 2>&1 | Tee-Object -FilePath $log -Append
 if ($LASTEXITCODE) { throw "Build failed ($LASTEXITCODE). See $log" }
 
-$exe = Get-ChildItem -Recurse "$src\out\build\$Preset" -Filter *.exe -ErrorAction SilentlyContinue |
-    Where-Object Name -match 'Liberty' | Select-Object -First 1
+$exe = Get-ChildItem -Recurse $binDir -Filter *.exe -ErrorAction SilentlyContinue |
+    Where-Object Name -match 'gta4_desktop' | Select-Object -First 1
 Write-Host "`nBuilt: $($exe.FullName)"

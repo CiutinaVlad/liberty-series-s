@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Liberty Series S: package manifest for the UWP build of RexGlue's GTA IV app.
+     Dev Mode sideload only. Publisher must match the signing certificate. -->
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap mp rescap">
+
+  <Identity Name="LibertySeriesS.GTA4" Publisher="CN=LibertySeriesS-Dev" Version="0.2.0.0" ProcessorArchitecture="x64" />
+  <mp:PhoneIdentity PhoneProductId="9b1f0c3e-4a2d-4f6b-8e7c-1d2a3b4c5e60" PhonePublisherId="00000000-0000-0000-0000-000000000000" />
+
+  <Properties>
+    <DisplayName>Liberty Series S (GTA IV)</DisplayName>
+    <PublisherDisplayName>Personal build</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Xbox" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+    <!-- Lets the same package run on the laptop for testing. -->
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.19041.0" MaxVersionTested="10.0.26100.0" />
+    <PackageDependency Name="Microsoft.VCLibs.140.00" MinVersion="14.0.33519.0" Publisher="CN=Microsoft Corporation, O=Microsoft Corporation, L=Redmond, S=Washington, C=US" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+
+  <Applications>
+    <Application Id="App" Executable="gta4_desktop.exe" EntryPoint="LibertySeriesS.App">
+      <uap:VisualElements
+        DisplayName="Liberty Series S (GTA IV)"
+        Description="GTA IV Xbox 360 static recompilation (RexGlue), personal Dev Mode build"
+        BackgroundColor="#101830"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+        <uap:SplashScreen Image="Assets\SplashScreen.png" />
+      </uap:VisualElements>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <Capability Name="internetClient" />
+    <uap:Capability Name="removableStorage" />
+    <!-- Game resources on Xbox (also set the app type to Game in Dev Home). -->
+    <rescap:Capability Name="expandedResources" />
+  </Capabilities>
+</Package>
