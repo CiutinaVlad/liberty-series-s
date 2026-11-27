@@ -1,8 +1,8 @@
 diff --git a/glue/rexglue-sdk-main/gta4-recomp/CMakeLists.txt b/glue/rexglue-sdk-main/gta4-recomp/CMakeLists.txt
-index 82460ba..d011467 100644
+index 82460ba..edceaf7 100644
 --- a/glue/rexglue-sdk-main/gta4-recomp/CMakeLists.txt
 +++ b/glue/rexglue-sdk-main/gta4-recomp/CMakeLists.txt
-@@ -314,6 +314,123 @@ else()
+@@ -314,6 +314,126 @@ else()
      set(GTA4_RECOMP_GENERATED_SOURCES ${GENERATED_SOURCES} PARENT_SCOPE)
  endif()
  
@@ -99,6 +99,9 @@ index 82460ba..d011467 100644
 +    )
 +    # Only the generic Xenos plugin: gta4-native is a Vulkan-only renderer whose shader
 +    # overrides need the Vulkan SDK's spirv-val, and the Xbox build will use D3D12.
++    if(EXISTS "${LSS_PLATFORM_DIR}/common/lss_alloc_trace.cpp")  # LSS_TEMP_TRACE
++        target_sources(gta4_desktop PRIVATE "${LSS_PLATFORM_DIR}/common/lss_alloc_trace.cpp")
++    endif()
 +    rexglue_configure_target(gta4_desktop GPU_PLUGINS xenos)
 +    set_target_properties(gta4_desktop PROPERTIES
 +        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/gta4_desktop")

@@ -1,0 +1,32 @@
+diff --git a/LibertyRecompLib/CMakeLists.txt b/LibertyRecompLib/CMakeLists.txt
+index d6f08fa..8e8e028 100644
+--- a/LibertyRecompLib/CMakeLists.txt
++++ b/LibertyRecompLib/CMakeLists.txt
+@@ -94,6 +94,18 @@ add_library(LibertyRecompLib
+ )
+ 
+ target_include_directories(LibertyRecompLib PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
++
++# Liberty Series S: the recompiled game has guest functions named after Win32 file
++# APIs. As real (weak) functions they collide with kernel32 imports at link time, so
++# rename them in the generated code. The app sees the same names through
++# platform/common/win32_guest_names/gta4_init.h.
++if(WIN32)
++    foreach(_lss_name CloseHandle CreateDirectoryA CreateFileA DeleteFileA FindFirstFileA
++            FlushFileBuffers GetFileAttributesA GetFileSize GetFileSizeEx MoveFileA ReadFile
++            SetEndOfFile SetFileAttributesA SetFilePointer SetFileTime WriteFile)
++        target_compile_definitions(LibertyRecompLib PRIVATE "${_lss_name}=rex_guest_${_lss_name}")
++    endforeach()
++endif()
+ target_include_directories(LibertyRecompLib PRIVATE
+     "${LIBERTY_RECOMP_TOOLS_ROOT}/XenonRecomp/thirdparty/simde"
+     "${LIBERTY_RECOMP_TOOLS_ROOT}/XenonRecomp/XenonUtils"
+@@ -104,5 +116,7 @@ target_include_directories(LibertyRecompLib PRIVATE
+ 
+ # RexGlue generated code needs access to RexGlue SDK headers
+ if(TARGET rexcore)
+-    target_link_libraries(LibertyRecompLib PRIVATE rexcore rexruntime rexkernel)
++    # rexkernel no longer exists as a target (merged into rexruntime); as a plain name
++    # it turns into a missing rexkernel.lib at link time.
++    target_link_libraries(LibertyRecompLib PRIVATE rexcore rexruntime)
+ endif()

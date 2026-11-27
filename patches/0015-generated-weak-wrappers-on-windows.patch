@@ -1,0 +1,16 @@
+diff --git a/glue/rexglue-sdk-main/gta4-recomp/generated/gta4_init.h b/glue/rexglue-sdk-main/gta4-recomp/generated/gta4_init.h
+index cb661ce..d08594b 100644
+--- a/glue/rexglue-sdk-main/gta4-recomp/generated/gta4_init.h
++++ b/glue/rexglue-sdk-main/gta4-recomp/generated/gta4_init.h
+@@ -52,7 +52,10 @@ extern PPCFuncMapping PPCFuncMappings[];
+   REX_EXTERN(name);            \
+   REX_EXTERN(__imp__##name)
+ 
+-#if defined(__APPLE__)
++// Liberty Series S: Windows (COFF) uses the wrapper form too. With weak aliases,
++// lld-link + LTO bound callers straight to __imp__ bodies, so app hooks that
++// define the strong symbol were silently ignored.
++#if defined(__APPLE__) || defined(_WIN32)
+ #define DEFINE_REX_FUNC(name)                                                       \
+   extern "C" void __imp__##name(PPCContext& __restrict, uint8_t*);                  \
+   __attribute__((weak, noinline)) extern "C" void name(                             \
