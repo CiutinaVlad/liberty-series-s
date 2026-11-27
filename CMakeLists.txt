@@ -12,6 +12,11 @@ if(NOT CMAKE_SYSTEM_NAME STREQUAL "WindowsStore")
     message(FATAL_ERROR "Configure with the 'uwp-x64' preset (CMAKE_SYSTEM_NAME=WindowsStore).")
 endif()
 
+if(CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION VERSION_LESS 10.0.22621.0)
+    message(FATAL_ERROR "Windows SDK 10.0.22621 or newer is required for Xbox UWP "
+                        "(selected: ${CMAKE_VS_WINDOWS_TARGET_PLATFORM_VERSION}).")
+endif()
+
 add_subdirectory(platform/uwp)
 
 if(LSS_BUILD_GAME)

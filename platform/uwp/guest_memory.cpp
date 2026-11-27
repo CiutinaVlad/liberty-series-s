@@ -3,6 +3,13 @@
 #include <windows.h>
 #include <atomic>
 
+// AddVectoredExceptionHandler is exported by WindowsApp.lib (errorhandling api set) but
+// errhandlingapi.h hides it outside the desktop partition, so declare it here.
+#if !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
+extern "C" __declspec(dllimport) PVOID WINAPI AddVectoredExceptionHandler(
+    ULONG First, LONG(NTAPI* Handler)(PEXCEPTION_POINTERS));
+#endif
+
 GuestMemory g_guestMemory;
 
 namespace

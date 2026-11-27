@@ -2,11 +2,15 @@
 <Package
   xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
   xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:mp="http://schemas.microsoft.com/appx/2014/phone/manifest"
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
-  IgnorableNamespaces="uap rescap">
+  IgnorableNamespaces="uap mp rescap">
 
   <!-- Dev Mode sideload only. Publisher must match the CN of your signing certificate. -->
   <Identity Name="LibertySeriesS" Publisher="CN=LibertySeriesS-Dev" Version="0.1.0.0" ProcessorArchitecture="x64" />
+
+  <!-- Unused on Xbox, but the VS packaging targets reject a manifest without it (APPX1673). -->
+  <mp:PhoneIdentity PhoneProductId="6f2d1c7e-3b1a-4c55-9d0e-8a4f2b7c9e10" PhonePublisherId="00000000-0000-0000-0000-000000000000" />
 
   <Properties>
     <DisplayName>Liberty Series S</DisplayName>

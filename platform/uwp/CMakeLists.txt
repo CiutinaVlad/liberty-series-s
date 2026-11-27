@@ -26,4 +26,15 @@ target_link_libraries(LibertySeriesS PRIVATE WindowsApp.lib d3d12.lib dxgi.lib)
 
 set_target_properties(LibertySeriesS PROPERTIES
     VS_GLOBAL_MinimalCoreWin true
+    # Produce a sideloadable .appx on every build (no bundle, x64 only).
+    VS_GLOBAL_GenerateAppxPackageOnBuild true
+    VS_GLOBAL_AppxBundle Never
     VS_GLOBAL_AppxPackageSigningEnabled true)
+
+# Test certificate for Dev Mode (subject CN=LibertySeriesS-Dev, matching the manifest).
+# scripts/package.ps1 creates one in Cert:\CurrentUser\My if needed and passes its thumbprint.
+set(LSS_CERT_THUMBPRINT "" CACHE STRING "Thumbprint of the package signing certificate (CurrentUser\\My)")
+if(LSS_CERT_THUMBPRINT)
+    set_target_properties(LibertySeriesS PROPERTIES
+        VS_GLOBAL_PackageCertificateThumbprint "${LSS_CERT_THUMBPRINT}")
+endif()

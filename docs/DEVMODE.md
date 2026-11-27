@@ -5,7 +5,7 @@
 
 ## Signing
 
-The package needs a test certificate whose subject matches `Publisher` in `platform/uwp/Package.appxmanifest` (`CN=LibertySeriesS-Dev`). If the build complains about signing, open the manifest in Visual Studio, go to *Packaging > Choose Certificate > Create test certificate*, and use that publisher name. The `.pfx` is git-ignored.
+The package needs a test certificate whose subject matches `Publisher` in `platform/uwp/Package.appxmanifest` (`CN=LibertySeriesS-Dev`). `scripts\package.ps1` creates one in `Cert:\CurrentUser\My` on first run and passes its thumbprint to CMake (`LSS_CERT_THUMBPRINT`).
 
 ## Option A: from Visual Studio (best while developing)
 
@@ -17,8 +17,8 @@ Note: memory limits are **not enforced while the debugger is attached**. Do real
 
 ## Option B: install the package through Device Portal
 
-1. Run `scripts\package.ps1`. It prints the path of the built `.appx` and its dependency folder.
-2. Browse to `https://<console-ip>:11443`, log in, open **Add**, pick the `.appx`, and also add the `Microsoft.VCLibs` dependency package from the `Dependencies\x64` folder next to it.
+1. Run `scripts\package.ps1`. It prints the path of the built `.msix` (under `build\<preset>\platform\uwp\AppPackages`) and its dependency folder.
+2. Browse to `https://<console-ip>:11443`, log in, open **Add**, pick the `.msix`, and also add the `Microsoft.VCLibs` dependency package from the `Dependencies\x64` folder next to it.
 3. Launch **Liberty Series S** from *My games & apps* or Dev Home.
 
 ## Getting game data onto the console (later milestones)

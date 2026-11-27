@@ -30,7 +30,6 @@
 
 using namespace winrt;
 using namespace winrt::Windows::ApplicationModel::Core;
-using namespace winrt::Windows::Foundation;
 using namespace winrt::Windows::Gaming::Input;
 using namespace winrt::Windows::UI::Core;
 using Microsoft::WRL::ComPtr;
@@ -74,7 +73,7 @@ struct App : implements<App, IFrameworkViewSource, IFrameworkView>
 
     void Initialize(CoreApplicationView const& view)
     {
-        view.CoreWindow(); // touch so the window exists
+        (void)view.CoreWindow(); // touch so the window exists
         CoreApplication::Suspending([this](auto&&, auto&&) { WaitForGpu(); });
     }
 
