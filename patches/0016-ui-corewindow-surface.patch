@@ -20,10 +20,18 @@ index a45e67b..60e449a 100644
  
    Surface(const Surface& surface) = delete;
 diff --git a/glue/rexglue-sdk-main/include/rex/ui/surface_win.h b/glue/rexglue-sdk-main/include/rex/ui/surface_win.h
-index 51bb534..9be188f 100644
+index 51bb534..d4d79fe 100644
 --- a/glue/rexglue-sdk-main/include/rex/ui/surface_win.h
 +++ b/glue/rexglue-sdk-main/include/rex/ui/surface_win.h
-@@ -43,5 +43,29 @@ class Win32HwndSurface final : public Surface {
+@@ -22,6 +22,7 @@
+ #define NOMINMAX
+ #endif
+ #include <windows.h>
++#include <unknwn.h>
+ 
+ namespace rex {
+ namespace ui {
+@@ -43,5 +44,29 @@ class Win32HwndSurface final : public Surface {
  };
  #endif
  

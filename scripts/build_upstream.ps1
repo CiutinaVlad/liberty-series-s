@@ -102,6 +102,7 @@ $py = (Get-Command python -ErrorAction SilentlyContinue).Source
 $compat = (Join-Path $root "cmake\compat") -replace '\\', '/'
 $diagArgs = if ($Diagnostics) { @("-DLSS_CRT_DIAGNOSTICS=ON", "-DCMAKE_EXE_LINKER_FLAGS=/DEBUG", "-DCMAKE_SHARED_LINKER_FLAGS=/DEBUG") } else { @("-DLSS_CRT_DIAGNOSTICS=OFF") }
 $platform = (Join-Path $root "platform") -replace '\\', '/'
+if ($NoConfigure) { Remove-Item $log -ErrorAction SilentlyContinue }
 if (-not $NoConfigure) {
 cmake --preset $Preset -DUSE_CRYPTO=BCrypt -DLSS_GTA4_DESKTOP=ON -DLSS_D3D12=ON -DLSS_DYNAMIC_CRT=ON -DVCPKG_TARGET_TRIPLET=x64-windows-static-md "-DLSS_PLATFORM_DIR=$platform" $diagArgs "-DCMAKE_MODULE_PATH=$compat" "-DPYTHON_EXECUTABLE=$py" 2>&1 | Tee-Object -FilePath $log
 if ($LASTEXITCODE) { throw "Configure failed ($LASTEXITCODE). See $log" }
