@@ -1,0 +1,18 @@
+diff --git a/glue/rexglue-sdk-main/gta4-recomp/src/gta4_app.cpp b/glue/rexglue-sdk-main/gta4-recomp/src/gta4_app.cpp
+index c6ba903..c900510 100644
+--- a/glue/rexglue-sdk-main/gta4-recomp/src/gta4_app.cpp
++++ b/glue/rexglue-sdk-main/gta4-recomp/src/gta4_app.cpp
+@@ -647,7 +647,13 @@ void GTA4App::OnPreSetup(rex::RuntimeConfig& config) {
+   rex::input::mnk::SetNativeControllerCompatibilityBindings(
+       gta4::input::KeyboardControllerBindings());
+   if (!config.graphics && config.gpu_plugin.empty()) {
++#if REX_HAS_D3D12 && !REX_HAS_VULKAN
++    // gta4-native is a Vulkan-only renderer; D3D12 builds (Windows/Xbox) use the
++    // generic Xenos plugin.
++    config.gpu_plugin = "xenos";
++#else
+     config.gpu_plugin = "gta4-native";
++#endif
+   }
+ 
+   // Resolve the backend-dependent combination before the AA controller latches
