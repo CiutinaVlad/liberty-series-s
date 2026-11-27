@@ -65,16 +65,44 @@ $env:VCPKG_DEFAULT_BINARY_CACHE = Join-Path $Cache "binary"
 $env:TEMP = Join-Path $Cache "tmp"
 $env:TMP = $env:TEMP
 
+# Without Developer Mode, git checks out symlinks as one-line text files, which then fail
+# to compile (libmspack's lzxd.c etc.). Replace them with copies of their targets.
+& python (Join-Path $root "scripts\fix_symlinks.py") $src
+
+# Our fixes to upstream sources live in patches/ (applied only if not already applied).
+# A first line "Repo: <path>" means the patch belongs to that submodule of upstream.
+foreach ($p in Get-ChildItem (Join-Path $root "patches") -Filter *.patch -ErrorAction SilentlyContinue | Sort-Object Name) {
+    $repo = $src
+    $first = Get-Content $p.FullName -TotalCount 1
+    if ($first -match '^Repo:\s*(.+)$') { $repo = Join-Path $src $Matches[1].Trim() }
+    cmd /c "git -C `"$repo`" apply --reverse --check `"$($p.FullName)`" 2>nul"
+    if ($LASTEXITCODE) {
+        git -C $repo apply $p.FullName
+        if ($LASTEXITCODE) { throw "Patch $($p.Name) does not apply" }
+        Write-Host "Applied $($p.Name)"
+    }
+}
+
 New-Item -ItemType Directory -Force (Split-Path $log) | Out-Null
 Set-Location $src
 Write-Host "clang-cl: $((& clang-cl --version)[0])"
 Write-Host "Log: $log"
 
-cmake --preset $Preset 2>&1 | Tee-Object -FilePath $log
+# Windows PowerShell turns any native stderr line (e.g. a CMake deprecation warning) into a
+# terminating error under "Stop" when it is redirected; rely on exit codes from here on.
+$ErrorActionPreference = "Continue"
+# GameNetworkingSockets defaults to OpenSSL, which upstream's vcpkg.json doesn't provide;
+# Windows' own BCrypt does the same job and needs nothing extra.
+# glslang/SPIRV-Tools still call find_package(PythonInterp), which CMake 4.3 (bundled with
+# VS 2026) has removed; cmake/compat provides a FindPythonInterp shim over FindPython3.
+$py = (Get-Command python -ErrorAction SilentlyContinue).Source
+$compat = (Join-Path $root "cmake\compat") -replace '\\', '/'
+cmake --preset $Preset -DUSE_CRYPTO=BCrypt "-DCMAKE_MODULE_PATH=$compat" "-DPYTHON_EXECUTABLE=$py" 2>&1 | Tee-Object -FilePath $log
 if ($LASTEXITCODE) { throw "Configure failed ($LASTEXITCODE). See $log" }
 # Ninja build: stopping it (Ctrl+C) keeps finished objects; rerun this script to resume.
 # 4 jobs keeps a 16 GB machine usable.
-cmake --build --preset $Preset --target LibertyRecomp --parallel $Jobs 2>&1 | Tee-Object -FilePath $log -Append
+# "-k 0": keep compiling other files after an error, so one run shows every failure.
+cmake --build --preset $Preset --target LibertyRecomp --parallel $Jobs -- -k 0 2>&1 | Tee-Object -FilePath $log -Append
 if ($LASTEXITCODE) { throw "Build failed ($LASTEXITCODE). See $log" }
 
 $exe = Get-ChildItem -Recurse "$src\out\build\$Preset" -Filter *.exe -ErrorAction SilentlyContinue |

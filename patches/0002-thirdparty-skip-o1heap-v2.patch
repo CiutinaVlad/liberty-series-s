@@ -1,0 +1,17 @@
+diff --git a/thirdparty/CMakeLists.txt b/thirdparty/CMakeLists.txt
+index 5dbfaa6..7f0c1a8 100644
+--- a/thirdparty/CMakeLists.txt
++++ b/thirdparty/CMakeLists.txt
+@@ -72,7 +72,11 @@ add_subdirectory("${LIBERTY_RECOMP_THIRDPARTY_ROOT}/msdf-atlas-gen")
+ if (NOT (LIBERTY_RECOMP_TARGET_PLATFORM STREQUAL "ps4" OR LIBERTY_RECOMP_TARGET_PLATFORM STREQUAL "switch" OR ANDROID))
+     add_subdirectory("${LIBERTY_RECOMP_THIRDPARTY_ROOT}/nativefiledialog-extended")
+ endif()
+-add_subdirectory("${LIBERTY_RECOMP_THIRDPARTY_ROOT}/o1heap")
++# The RexGlue runtime brings o1heap v3 (its CRT heap needs o1heapReallocate and the v3
++# alignment); this older v2 copy would claim the "o1heap" target first and break it.
++if(NOT USE_REXGLUE_RUNTIME)
++    add_subdirectory("${LIBERTY_RECOMP_THIRDPARTY_ROOT}/o1heap")
++endif()
+ # SDL2 + SDL2_mixer DISABLED — migrated to SDL3 (built in glue/CMakeLists.txt)
+ # add_subdirectory("${LIBERTY_RECOMP_THIRDPARTY_ROOT}/SDL")
+ # add_subdirectory("${LIBERTY_RECOMP_THIRDPARTY_ROOT}/SDL_mixer")

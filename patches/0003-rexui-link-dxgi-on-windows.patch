@@ -1,0 +1,16 @@
+diff --git a/glue/rexglue-sdk-main/src/ui/CMakeLists.txt b/glue/rexglue-sdk-main/src/ui/CMakeLists.txt
+index 377172d..5cb7184 100644
+--- a/glue/rexglue-sdk-main/src/ui/CMakeLists.txt
++++ b/glue/rexglue-sdk-main/src/ui/CMakeLists.txt
+@@ -178,6 +178,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
+     )
+ endif()
+ 
++# presenter.cpp uses DXGI on Windows (UI vblank tick) even in Vulkan-only builds.
++if(WIN32 AND NOT REXGLUE_USE_D3D12)
++    target_link_libraries(rexui PUBLIC dxgi dxguid)
++endif()
++
+ # D3D12 backend dependencies
+ if(REXGLUE_USE_D3D12)
+     target_link_libraries(rexui PUBLIC

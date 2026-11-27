@@ -1,0 +1,51 @@
+diff --git a/LibertyRecomp/stdafx.h b/LibertyRecomp/stdafx.h
+index 3bc4446..fc07439 100755
+--- a/LibertyRecomp/stdafx.h
++++ b/LibertyRecomp/stdafx.h
+@@ -31,7 +31,46 @@ using Microsoft::WRL::ComPtr;
+ #include <ankerl/unordered_dense.h>
+ #include <ddspp.h>
+ // RexGlue PPC types + gta4-recomp function declarations
++#if defined(_WIN32)
++// The recompiled game has guest functions named after Win32 file APIs; their extern "C"
++// declarations clash with <windows.h>. Rename them for this header only; host code below
++// keeps the real Win32 functions, and nothing here calls the guest versions by name.
++#define CloseHandle        rex_guest_CloseHandle
++#define CreateDirectoryA   rex_guest_CreateDirectoryA
++#define CreateFileA        rex_guest_CreateFileA
++#define DeleteFileA        rex_guest_DeleteFileA
++#define FindFirstFileA     rex_guest_FindFirstFileA
++#define FlushFileBuffers   rex_guest_FlushFileBuffers
++#define GetFileAttributesA rex_guest_GetFileAttributesA
++#define GetFileSize        rex_guest_GetFileSize
++#define GetFileSizeEx      rex_guest_GetFileSizeEx
++#define MoveFileA          rex_guest_MoveFileA
++#define ReadFile           rex_guest_ReadFile
++#define SetEndOfFile       rex_guest_SetEndOfFile
++#define SetFileAttributesA rex_guest_SetFileAttributesA
++#define SetFilePointer     rex_guest_SetFilePointer
++#define SetFileTime        rex_guest_SetFileTime
++#define WriteFile          rex_guest_WriteFile
++#endif
+ #include "../glue/rexglue-sdk-main/gta4-recomp/generated/gta4_init.h"
++#if defined(_WIN32)
++#undef CloseHandle
++#undef CreateDirectoryA
++#undef CreateFileA
++#undef DeleteFileA
++#undef FindFirstFileA
++#undef FlushFileBuffers
++#undef GetFileAttributesA
++#undef GetFileSize
++#undef GetFileSizeEx
++#undef MoveFileA
++#undef ReadFile
++#undef SetEndOfFile
++#undef SetFileAttributesA
++#undef SetFilePointer
++#undef SetFileTime
++#undef WriteFile
++#endif
+ #include <toml++/toml.hpp>
+ #include <zstd.h>
+ #include <stb_image.h>
