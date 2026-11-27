@@ -1,0 +1,18 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "uwp-x64",
+      "displayName": "Xbox Series S (UWP, x64, clang-cl)",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "toolset": "ClangCL",
+      "binaryDir": "${sourceDir}/build/uwp-x64",
+      "toolchainFile": "${sourceDir}/cmake/uwp-x64.cmake"
+    }
+  ],
+  "buildPresets": [
+    { "name": "uwp-x64-debug", "configurePreset": "uwp-x64", "configuration": "Debug" },
+    { "name": "uwp-x64-release", "configurePreset": "uwp-x64", "configuration": "Release" }
+  ]
+}

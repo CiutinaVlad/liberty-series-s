@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  IgnorableNamespaces="uap rescap">
+
+  <!-- Dev Mode sideload only. Publisher must match the CN of your signing certificate. -->
+  <Identity Name="LibertySeriesS" Publisher="CN=LibertySeriesS-Dev" Version="0.1.0.0" ProcessorArchitecture="x64" />
+
+  <Properties>
+    <DisplayName>Liberty Series S</DisplayName>
+    <PublisherDisplayName>Personal build</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <!-- Xbox only. Add Windows.Universal here too if you want to run it on your PC. -->
+    <TargetDeviceFamily Name="Windows.Xbox" MinVersion="10.0.19041.0" MaxVersionTested="10.0.22621.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="en-us" />
+  </Resources>
+
+  <Applications>
+    <Application Id="App" Executable="$targetnametoken$.exe" EntryPoint="LibertySeriesS.App">
+      <uap:VisualElements
+        DisplayName="Liberty Series S"
+        Description="GTA IV Xbox 360 recomp port layer (personal Dev Mode build)"
+        BackgroundColor="#101830"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+        <uap:SplashScreen Image="Assets\SplashScreen.png" />
+      </uap:VisualElements>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <!-- Game resources (5 GB RAM, exclusive cores, full GPU) instead of App resources. -->
+    <rescap:Capability Name="expandedResources" />
+    <!-- Read game data from a USB drive. -->
+    <uap:Capability Name="removableStorage" />
+    <Capability Name="internetClient" />
+  </Capabilities>
+</Package>

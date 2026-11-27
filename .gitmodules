@@ -1,0 +1,4 @@
+[submodule "upstream/LibertyRecomp"]
+	path = upstream/LibertyRecomp
+	url = https://github.com/OZORDI/LibertyRecomp.git
+	shallow = true

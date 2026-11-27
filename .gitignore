@@ -1,0 +1,23 @@
+# Game files: NEVER commit anything from your dump
+private/*
+!private/README.md
+*.xex
+*.xexp
+*.rpf
+*.iso
+*.stfs
+*.svod
+
+# Generated recompiler output
+**/ppc/ppc_*.cpp
+**/ppc/ppc_*.h
+**/shader/shader_cache.cpp
+
+# Build output
+/build/
+/out/
+*.msix
+*.appx
+*.appxbundle
+*.pfx
+.vs/
