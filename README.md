@@ -35,7 +35,7 @@ private/                  your dump; never committed
 Needs Windows 10/11 with Visual Studio 2022 (workloads: **Desktop development with C++**, **Universal Windows Platform development**; components: **C++ Clang Compiler for Windows**, **C++ CMake tools**, **Windows 11 SDK 10.0.22621** or newer), CMake 3.29+.
 
 ```powershell
-git clone --recurse-submodules --shallow-submodules https://github.com/CiutinaVlad/liberty-series-s
+git clone https://github.com/CiutinaVlad/liberty-series-s   # no submodules needed for 4a
 cd liberty-series-s
 .\scripts\package.ps1            # configure + build Release, produces an .appx under build\
 ```

@@ -5,10 +5,8 @@ $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
-if (-not (Test-Path "upstream/LibertyRecomp/README.md")) {
-    Write-Host "Fetching submodules..."
-    git submodule update --init --depth 1
-}
+# The blank app (milestone 4a) does not need the LibertyRecomp submodule (~1.5 GB+).
+# Fetch it only when you start on the game: git submodule update --init --depth 1
 
 cmake --preset uwp-x64
 cmake --build --preset ("uwp-x64-" + $Configuration.ToLower())
