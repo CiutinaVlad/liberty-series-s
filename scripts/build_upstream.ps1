@@ -30,6 +30,21 @@ $env:Path = "$Llvm\bin;$vs\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bi
 # "Unable to find a valid Visual Studio instance". Use a newer official tool binary
 # (microsoft/vcpkg-tool, Microsoft-signed) with the same pinned ports.
 $vcpkgDir = Join-Path $src "thirdparty\vcpkg"
+
+# The pinned Dec 2024 vcpkg scripts download MSYS2 packages that the mirrors have since
+# deleted (404), and lack scripts/vcpkg-tools.json that new tools need. Move the vcpkg
+# checkout's scripts to a 2026 release; LibertyRecomp's vcpkg.json "builtin-baseline"
+# still pins every library to its Dec 2024 version.
+$vcpkgTag = "2026.10.16"
+$want = git -C $vcpkgDir rev-parse -q --verify "refs/tags/$vcpkgTag^{commit}" 2>$null
+if (-not $want) {
+    git -C $vcpkgDir fetch --depth 1 origin tag $vcpkgTag
+    $want = git -C $vcpkgDir rev-parse "refs/tags/$vcpkgTag^{commit}"
+}
+if ((git -C $vcpkgDir rev-parse HEAD) -ne $want) {
+    Remove-Item (Join-Path $vcpkgDir "scripts\vcpkg-tools.json") -ErrorAction SilentlyContinue
+    git -C $vcpkgDir checkout -q $want
+}
 $newTool = "D:\tools\vcpkg-tool\vcpkg.exe"
 if (Test-Path $newTool) {
     $cur = Join-Path $vcpkgDir "vcpkg.exe"
