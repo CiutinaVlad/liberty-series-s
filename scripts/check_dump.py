@@ -5,8 +5,8 @@ Usage: python scripts/check_dump.py private
 
 Expects:
   private/game/default.xex      base executable (title ID 545407F2)
-  private/update/default.xexp   title update v8 patch (raw file)
-  private/game/common, private/game/xbox360  RPF data folders
+  private/update/default.xexp   title update v8 patch (raw file), or the TU's STFS (LIVE) package
+  private/game/{common,xbox360,audio}.rpf + common/, xbox360/  disc data
 """
 import hashlib
 import struct
@@ -30,6 +30,19 @@ def read_xex2(path: Path):
             media_id, version, base_version, title_id = struct.unpack_from(">4I", data, value)
             exec_info = dict(media_id=media_id, version=version, base_version=base_version, title_id=title_id)
     return module_flags, exec_info
+
+
+STFS_MAGICS = (b"LIVE", b"CON ", b"PIRS")
+STFS_CONTENT_TITLE_UPDATE = 0x000B0000
+
+
+def read_stfs_header(path: Path):
+    data = path.read_bytes()[:0x1000]
+    content_type, = struct.unpack_from(">I", data, 0x344)
+    media_id, version, base_version, title_id = struct.unpack_from(">4I", data, 0x354)
+    name = data[0x411:0x411 + 0x80].decode("utf-16-be", errors="replace").split("\0")[0]
+    return dict(magic=data[:4].decode().strip(), content_type=content_type, media_id=media_id,
+                version=version, base_version=base_version, title_id=title_id, name=name)
 
 
 def fmt_version(v: int) -> str:
@@ -64,7 +77,21 @@ def main() -> int:
     print(f"         default.xex sha1 {sha1(xex)}")
 
     xexp = root / "update" / "default.xexp"
-    if xexp.is_file():
+    stfs = [p for p in (root / "update").glob("*") if p.is_file() and p.name != "default.xexp"
+            and p.read_bytes()[:4] in STFS_MAGICS] if (root / "update").is_dir() else []
+    if not xexp.is_file() and stfs:
+        # Title update as shipped (STFS LIVE/CON package). LibertyRecomp's installer reads these
+        # directly; only the header is checked here.
+        for pkg in stfs:
+            h = read_stfs_header(pkg)
+            good = h["title_id"] == GTA4_TITLE_ID and h["content_type"] == STFS_CONTENT_TITLE_UPDATE
+            media_match = h["media_id"] == info["media_id"]
+            ok &= good and media_match
+            print(f"{'OK  ' if good else 'FAIL'}     update package {pkg.name}: {h['magic']} title ID {h['title_id']:08X}, "
+                  f"type {h['content_type']:08X}, \"{h['name']}\"")
+            print(f"{'OK  ' if media_match else 'FAIL'}     update media {h['media_id']:08X} "
+                  f"(disc media {info['media_id']:08X}), version {fmt_version(h['version'])}")
+    elif xexp.is_file():
         pflags, pinfo = read_xex2(xexp)
         is_patch = bool(pflags & XEX_MODULE_FLAG_PATCH_DELTA)
         tid = pinfo["title_id"] if pinfo else 0
@@ -79,12 +106,18 @@ def main() -> int:
         ok = False
         print(f"MISSING  {xexp}  (title update v8 is required)")
 
-    for sub in ("common", "xbox360"):
-        d = root / "game" / sub
-        rpfs = list(d.rglob("*.rpf")) if d.is_dir() else []
-        good = len(rpfs) > 0
+    # The Xbox 360 disc keeps common.rpf / xbox360.rpf / audio.rpf at the root next to the
+    # common/ and xbox360/ folders (which hold more archives, e.g. xbox360/anim, xbox360/models).
+    game = root / "game"
+    for name in ("common.rpf", "xbox360.rpf", "audio.rpf"):
+        good = (game / name).is_file()
         ok &= good
-        print(f"{'OK  ' if good else 'MISSING'}     game/{sub}: {len(rpfs)} RPF archives")
+        print(f"{'OK  ' if good else 'MISSING'}     game/{name}")
+    for sub in ("common", "xbox360"):
+        good = (game / sub).is_dir()
+        ok &= good
+        n = len(list((game / sub).rglob("*.rpf"))) if good else 0
+        print(f"{'OK  ' if good else 'MISSING'}     game/{sub}/ ({n} RPF archives inside)")
 
     print("\nDump looks complete." if ok else "\nFix the items above before building.")
     return 0 if ok else 1
