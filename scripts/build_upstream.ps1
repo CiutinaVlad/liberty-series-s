@@ -26,6 +26,23 @@ if (-not $vs) { throw "No Visual Studio with the C++ x64 tools found" }
 # Standalone LLVM first, then VS's CMake and Ninja.
 $env:Path = "$Llvm\bin;$vs\Common7\IDE\CommonExtensions\Microsoft\CMake\CMake\bin;$vs\Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja;$env:Path"
 
+# The vcpkg tool pinned by upstream (2024-12-09) predates VS 2026 (v145) and fails with
+# "Unable to find a valid Visual Studio instance". Use a newer official tool binary
+# (microsoft/vcpkg-tool, Microsoft-signed) with the same pinned ports.
+$vcpkgDir = Join-Path $src "thirdparty\vcpkg"
+$newTool = "D:\tools\vcpkg-tool\vcpkg.exe"
+if (Test-Path $newTool) {
+    $cur = Join-Path $vcpkgDir "vcpkg.exe"
+    if ((Test-Path $cur) -and -not (Test-Path "$cur.pinned")) { Copy-Item $cur "$cur.pinned" }
+    if (-not (Test-Path $cur) -or (Get-FileHash $cur).Hash -ne (Get-FileHash $newTool).Hash) {
+        Copy-Item $newTool $cur -Force
+    }
+    # The CMake toolchain only bootstraps when vcpkg.exe is missing, so this copy sticks.
+    $env:VCPKG_DISABLE_METRICS = "1"
+} else {
+    Write-Warning "$newTool not found; the pinned vcpkg tool may not recognise VS 2026."
+}
+
 # vcpkg and temp files on D:.
 foreach ($d in "downloads", "binary", "tmp") { New-Item -ItemType Directory -Force (Join-Path $Cache $d) | Out-Null }
 $env:VCPKG_DOWNLOADS = Join-Path $Cache "downloads"
