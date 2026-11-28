@@ -14,10 +14,10 @@ index 0f920e1..4f79a9c 100644
  set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${REXGLUE_ROOT}/out/${REX_PLATFORM}")
  set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${REXGLUE_ROOT}/out/${REX_PLATFORM}")
 diff --git a/glue/rexglue-sdk-main/cmake/rexglue_helpers.cmake b/glue/rexglue-sdk-main/cmake/rexglue_helpers.cmake
-index 88f339e..34d509c 100644
+index 88f339e..6aa5a1f 100644
 --- a/glue/rexglue-sdk-main/cmake/rexglue_helpers.cmake
 +++ b/glue/rexglue-sdk-main/cmake/rexglue_helpers.cmake
-@@ -181,9 +181,17 @@ endfunction()
+@@ -181,9 +181,19 @@ endfunction()
  function(rexglue_configure_target target_name)
      cmake_parse_arguments(ARG "" "" "GPU_PLUGINS" ${ARGN})
  
@@ -28,8 +28,10 @@ index 88f339e..34d509c 100644
 +        # Liberty Series S: CoreApplication entry point instead of SDL's.
 +        target_sources(${target_name} PRIVATE
 +            "${LSS_PLATFORM_DIR}/uwp/corewindow_main.cpp"
++            "${LSS_PLATFORM_DIR}/uwp/xaudio2_audio_system.cpp"
 +            ${REXGLUE_SHARE_DIR}/rex_app.cpp)
 +        target_include_directories(${target_name} PRIVATE "${LSS_PLATFORM_DIR}/uwp")
++        target_link_libraries(${target_name} PRIVATE xaudio2)
 +    else()
 +        target_sources(${target_name} PRIVATE
 +            ${REXGLUE_SHARE_DIR}/windowed_app_main_sdl.cpp
@@ -98,7 +100,7 @@ index b2b99ec..7edf2ef 100644
      const bool expose_sdl_gamepad_state = REXCVAR_GET(input_backend) == "sdl";
      auto sdl_driver = std::make_unique<sdl::SDLInputDriver>(nullptr, 0, expose_sdl_gamepad_state);
 diff --git a/glue/rexglue-sdk-main/src/ui/rex_app.cpp b/glue/rexglue-sdk-main/src/ui/rex_app.cpp
-index be7f1a7..85fea73 100644
+index be7f1a7..fdcda52 100644
 --- a/glue/rexglue-sdk-main/src/ui/rex_app.cpp
 +++ b/glue/rexglue-sdk-main/src/ui/rex_app.cpp
 @@ -29,8 +29,12 @@
@@ -106,7 +108,7 @@ index be7f1a7..85fea73 100644
  #include <rex/audio/coreaudio/coreaudio_audio_system.h>
  #else
 +#if LSS_UWP
-+#include <rex/audio/nop/nop_audio_system.h>
++#include "xaudio2_audio_system.h"  // platform/uwp
 +#else
  #include <rex/audio/sdl/sdl_audio_system.h>
  #endif
@@ -119,7 +121,7 @@ index be7f1a7..85fea73 100644
  #if REX_PLATFORM_MAC && !REX_PLATFORM_IOS
    config_.audio_factory = REX_AUDIO_BACKEND(rex::audio::coreaudio::CoreAudioAudioSystem);
 +#elif LSS_UWP
-+  config_.audio_factory = REX_AUDIO_BACKEND(rex::audio::nop::NopAudioSystem);
++  config_.audio_factory = REX_AUDIO_BACKEND(rex::audio::xaudio2::XAudio2AudioSystem);
  #else
    config_.audio_factory = REX_AUDIO_BACKEND(rex::audio::sdl::SDLAudioSystem);
  #endif
