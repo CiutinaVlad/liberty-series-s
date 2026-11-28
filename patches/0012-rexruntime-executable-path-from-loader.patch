@@ -1,5 +1,5 @@
 diff --git a/glue/rexglue-sdk-main/src/core/filesystem_win.cpp b/glue/rexglue-sdk-main/src/core/filesystem_win.cpp
-index c5a2c5d..11ae1d4 100644
+index c5a2c5d..2480a5b 100644
 --- a/glue/rexglue-sdk-main/src/core/filesystem_win.cpp
 +++ b/glue/rexglue-sdk-main/src/core/filesystem_win.cpp
 @@ -43,9 +43,19 @@ std::filesystem::path to_path(const std::u16string_view source) {
@@ -25,3 +25,22 @@ index c5a2c5d..11ae1d4 100644
  }
  
  std::filesystem::path GetExecutableFolder() {
+@@ -54,11 +64,18 @@ std::filesystem::path GetExecutableFolder() {
+ 
+ std::filesystem::path GetUserFolder() {
+   std::filesystem::path result;
++#if LSS_UWP
++  // No SHELL32 in UWP apps: use the package's own data folder (the parent of its
++  // TEMP folder, i.e. ...\Packages\<family>\AC). Apps normally override roots anyway.
++  std::error_code error;
++  result = std::filesystem::temp_directory_path(error).parent_path();
++#else
+   PWSTR path;
+   if (SUCCEEDED(SHGetKnownFolderPath(FOLDERID_Documents, KF_FLAG_DEFAULT, nullptr, &path))) {
+     result.assign(path);
+     CoTaskMemFree(path);
+   }
++#endif
+   return result;
+ }
+ 

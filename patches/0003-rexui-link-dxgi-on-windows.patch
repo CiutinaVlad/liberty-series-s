@@ -1,8 +1,21 @@
 diff --git a/glue/rexglue-sdk-main/src/ui/CMakeLists.txt b/glue/rexglue-sdk-main/src/ui/CMakeLists.txt
-index 377172d..5cb7184 100644
+index 377172d..1a9317b 100644
 --- a/glue/rexglue-sdk-main/src/ui/CMakeLists.txt
 +++ b/glue/rexglue-sdk-main/src/ui/CMakeLists.txt
-@@ -178,6 +178,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
+@@ -20,6 +20,12 @@ set(REXUI_CORE_SOURCES
+     windowed_app_context_sdl.cpp
+ )
+ 
++if(LSS_UWP)
++    # Liberty Series S: CoreWindow window/app context instead of SDL3.
++    list(REMOVE_ITEM REXUI_CORE_SOURCES window_sdl.cpp windowed_app_context_sdl.cpp)
++    list(APPEND REXUI_CORE_SOURCES "${LSS_PLATFORM_DIR}/uwp/rex_corewindow.cpp")
++endif()
++
+ # Optional overlay dialogs
+ set(REXUI_OVERLAY_SOURCES
+     overlay/achievement_icon_cache.cpp
+@@ -178,6 +184,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
      )
  endif()
  

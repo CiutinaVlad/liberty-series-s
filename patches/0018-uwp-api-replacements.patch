@@ -1,0 +1,120 @@
+diff --git a/glue/rexglue-sdk-main/src/core/exception_handler_win.cpp b/glue/rexglue-sdk-main/src/core/exception_handler_win.cpp
+index 4a9b1ee..8e25031 100644
+--- a/glue/rexglue-sdk-main/src/core/exception_handler_win.cpp
++++ b/glue/rexglue-sdk-main/src/core/exception_handler_win.cpp
+@@ -147,7 +147,9 @@ void ExceptionHandler::Uninstall(Handler fn, void* data) {
+       veh_handle_ = nullptr;
+     }
+     if (vch_handle_) {
++#if !LSS_UWP  // not available to UWP apps; the handler lives until exit
+       RemoveVectoredContinueHandler(vch_handle_);
++#endif
+       vch_handle_ = nullptr;
+     }
+   }
+diff --git a/glue/rexglue-sdk-main/src/core/fiber_win32.cpp b/glue/rexglue-sdk-main/src/core/fiber_win32.cpp
+index 5744a90..4e24530 100644
+--- a/glue/rexglue-sdk-main/src/core/fiber_win32.cpp
++++ b/glue/rexglue-sdk-main/src/core/fiber_win32.cpp
+@@ -22,7 +22,7 @@ thread_local Fiber* Fiber::tls_current_ = nullptr;
+ 
+ Fiber* Fiber::ConvertCurrentThread() {
+   auto* f = new Fiber();
+-  f->handle_ = ::ConvertThreadToFiber(nullptr);
++  f->handle_ = ::ConvertThreadToFiberEx(nullptr, 0);  // Ex: UWP-safe
+   if (!f->handle_) {
+     delete f;
+     return nullptr;
+@@ -34,7 +34,8 @@ Fiber* Fiber::ConvertCurrentThread() {
+ 
+ Fiber* Fiber::Create(size_t stack_size, void (*entry)(void*), void* arg) {
+   auto* f = new Fiber();
+-  f->handle_ = ::CreateFiber(stack_size, reinterpret_cast<LPFIBER_START_ROUTINE>(entry), arg);
++  f->handle_ = ::CreateFiberEx(stack_size, stack_size, 0,  // Ex: UWP-safe
++                               reinterpret_cast<LPFIBER_START_ROUTINE>(entry), arg);
+   if (!f->handle_) {
+     delete f;
+     return nullptr;
+diff --git a/glue/rexglue-sdk-main/src/core/system_win.cpp b/glue/rexglue-sdk-main/src/core/system_win.cpp
+index bb9e1cb..b026d95 100644
+--- a/glue/rexglue-sdk-main/src/core/system_win.cpp
++++ b/glue/rexglue-sdk-main/src/core/system_win.cpp
+@@ -31,7 +31,13 @@ void ShowSimpleMessageBox(SimpleMessageBoxType type, std::string_view message) {
+       break;
+   }
+   auto wide = rex::string::to_utf16(message);
++#if LSS_UWP  // no USER32 in UWP apps
++  (void)title;
++  (void)flags;
++  ::OutputDebugStringW(reinterpret_cast<const wchar_t*>(wide.c_str()));
++#else
+   ::MessageBoxW(nullptr, reinterpret_cast<const wchar_t*>(wide.c_str()), title, flags);
++#endif
+ }
+ 
+ }  // namespace rex
+diff --git a/glue/rexglue-sdk-main/src/core/threading_win.cpp b/glue/rexglue-sdk-main/src/core/threading_win.cpp
+index abc6710..052246e 100644
+--- a/glue/rexglue-sdk-main/src/core/threading_win.cpp
++++ b/glue/rexglue-sdk-main/src/core/threading_win.cpp
+@@ -214,7 +214,14 @@ class Win32Event : public Win32Handle<Event> {
+   ~Win32Event() override = default;
+   void Set() override { SetEvent(handle_); }
+   void Reset() override { ResetEvent(handle_); }
+-  void Pulse() override { PulseEvent(handle_); }
++  void Pulse() override {
++#if LSS_UWP  // PulseEvent is not available to UWP apps
++    SetEvent(handle_);
++    ResetEvent(handle_);
++#else
++    PulseEvent(handle_);
++#endif
++  }
+ };
+ 
+ std::unique_ptr<Event> Event::CreateManualResetEvent(bool initial_state) {
+diff --git a/glue/rexglue-sdk-main/src/input/mnk/mnk_input_driver.cpp b/glue/rexglue-sdk-main/src/input/mnk/mnk_input_driver.cpp
+index a90b3e5..ed3977b 100644
+--- a/glue/rexglue-sdk-main/src/input/mnk/mnk_input_driver.cpp
++++ b/glue/rexglue-sdk-main/src/input/mnk/mnk_input_driver.cpp
+@@ -552,8 +552,10 @@ void MnkInputDriver::CenterCursor() {
+   HWND hwnd = static_cast<HWND>(attached_window_->GetNativeWindowHandle());
+   if (hwnd) {
+     POINT pt = {static_cast<LONG>(cx), static_cast<LONG>(cy)};
++#if !LSS_UWP
+     ClientToScreen(hwnd, &pt);
+     SetCursorPos(pt.x, pt.y);
++#endif
+   }
+ #endif
+ }
+diff --git a/glue/rexglue-sdk-main/src/ui/presenter.cpp b/glue/rexglue-sdk-main/src/ui/presenter.cpp
+index c81f558..4d028ee 100644
+--- a/glue/rexglue-sdk-main/src/ui/presenter.cpp
++++ b/glue/rexglue-sdk-main/src/ui/presenter.cpp
+@@ -1740,7 +1740,9 @@ void Presenter::UpdateSurfaceMonitorFromUIThread(bool old_monitor_potentially_di
+     // The HWND may be non-existent if the window has been closed and destroyed
+     // (the HWND, not the rex::ui::Window) already.
+     if (hwnd) {
++#if !LSS_UWP
+       surface_new_win32_monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONULL);
++#endif
+     }
+   }
+   if (old_monitor_potentially_disconnected || surface_win32_monitor_ != surface_new_win32_monitor) {
+diff --git a/glue/rexglue-sdk-main/src/ui/surface_win.cpp b/glue/rexglue-sdk-main/src/ui/surface_win.cpp
+index 8cd18a1..71c862a 100644
+--- a/glue/rexglue-sdk-main/src/ui/surface_win.cpp
++++ b/glue/rexglue-sdk-main/src/ui/surface_win.cpp
+@@ -16,6 +16,11 @@ namespace ui {
+ 
+ #if WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP | WINAPI_PARTITION_GAMES)
+ bool Win32HwndSurface::GetSizeImpl(uint32_t& width_out, uint32_t& height_out) const {
++#if LSS_UWP  // HWND surfaces are never created in UWP builds (no USER32)
++  (void)width_out;
++  (void)height_out;
++  return false;
++#endif
+   RECT client_rect;
+   if (!GetClientRect(hwnd(), &client_rect)) {
+     return false;

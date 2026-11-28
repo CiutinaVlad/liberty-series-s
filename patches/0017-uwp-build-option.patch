@@ -1,3 +1,18 @@
+diff --git a/glue/rexglue-sdk-main/CMakeLists.txt b/glue/rexglue-sdk-main/CMakeLists.txt
+index 0f920e1..4f79a9c 100644
+--- a/glue/rexglue-sdk-main/CMakeLists.txt
++++ b/glue/rexglue-sdk-main/CMakeLists.txt
+@@ -217,6 +217,10 @@ configure_file(
+ )
+ 
+ # Output directories (multi-config appends /<Config>/ automatically)
++if(LSS_UWP)
++    # Liberty Series S: keep UWP binaries apart from the desktop build's.
++    set(REX_PLATFORM "${REX_PLATFORM}-uwp")
++endif()
+ set(CMAKE_RUNTIME_OUTPUT_DIRECTORY "${REXGLUE_ROOT}/out/${REX_PLATFORM}")
+ set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${REXGLUE_ROOT}/out/${REX_PLATFORM}")
+ set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${REXGLUE_ROOT}/out/${REX_PLATFORM}")
 diff --git a/glue/rexglue-sdk-main/cmake/rexglue_helpers.cmake b/glue/rexglue-sdk-main/cmake/rexglue_helpers.cmake
 index 88f339e..34d509c 100644
 --- a/glue/rexglue-sdk-main/cmake/rexglue_helpers.cmake
@@ -82,35 +97,6 @@ index b2b99ec..7edf2ef 100644
  #else
      const bool expose_sdl_gamepad_state = REXCVAR_GET(input_backend) == "sdl";
      auto sdl_driver = std::make_unique<sdl::SDLInputDriver>(nullptr, 0, expose_sdl_gamepad_state);
-diff --git a/glue/rexglue-sdk-main/src/ui/CMakeLists.txt b/glue/rexglue-sdk-main/src/ui/CMakeLists.txt
-index 377172d..1a9317b 100644
---- a/glue/rexglue-sdk-main/src/ui/CMakeLists.txt
-+++ b/glue/rexglue-sdk-main/src/ui/CMakeLists.txt
-@@ -20,6 +20,12 @@ set(REXUI_CORE_SOURCES
-     windowed_app_context_sdl.cpp
- )
- 
-+if(LSS_UWP)
-+    # Liberty Series S: CoreWindow window/app context instead of SDL3.
-+    list(REMOVE_ITEM REXUI_CORE_SOURCES window_sdl.cpp windowed_app_context_sdl.cpp)
-+    list(APPEND REXUI_CORE_SOURCES "${LSS_PLATFORM_DIR}/uwp/rex_corewindow.cpp")
-+endif()
-+
- # Optional overlay dialogs
- set(REXUI_OVERLAY_SOURCES
-     overlay/achievement_icon_cache.cpp
-@@ -178,6 +184,11 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT ANDROID)
-     )
- endif()
- 
-+# presenter.cpp uses DXGI on Windows (UI vblank tick) even in Vulkan-only builds.
-+if(WIN32 AND NOT REXGLUE_USE_D3D12)
-+    target_link_libraries(rexui PUBLIC dxgi dxguid)
-+endif()
-+
- # D3D12 backend dependencies
- if(REXGLUE_USE_D3D12)
-     target_link_libraries(rexui PUBLIC
 diff --git a/glue/rexglue-sdk-main/src/ui/rex_app.cpp b/glue/rexglue-sdk-main/src/ui/rex_app.cpp
 index be7f1a7..85fea73 100644
 --- a/glue/rexglue-sdk-main/src/ui/rex_app.cpp
@@ -138,10 +124,21 @@ index be7f1a7..85fea73 100644
    config_.audio_factory = REX_AUDIO_BACKEND(rex::audio::sdl::SDLAudioSystem);
  #endif
 diff --git a/glue/rexglue-sdk-main/thirdparty/CMakeLists.txt b/glue/rexglue-sdk-main/thirdparty/CMakeLists.txt
-index 6c58b3d..2802d81 100644
+index 6c58b3d..76038d5 100644
 --- a/glue/rexglue-sdk-main/thirdparty/CMakeLists.txt
 +++ b/glue/rexglue-sdk-main/thirdparty/CMakeLists.txt
-@@ -304,7 +304,15 @@ if(UNIX AND NOT APPLE)
+@@ -242,6 +242,10 @@ add_library(imgui OBJECT
+     ${IMGUI_DIR}/imgui_widgets.cpp
+ )
+ add_library(imgui::imgui ALIAS imgui)
++if(LSS_UWP)
++    # Liberty Series S: no USER32/IMM32/SHELL32 in UWP (clipboard, IME, open-URL).
++    target_compile_definitions(imgui PRIVATE IMGUI_DISABLE_WIN32_FUNCTIONS IMGUI_DISABLE_DEFAULT_SHELL_FUNCTIONS)
++endif()
+ target_include_directories(imgui PUBLIC
+     $<BUILD_INTERFACE:${IMGUI_DIR}>
+     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
+@@ -304,7 +308,15 @@ if(UNIX AND NOT APPLE)
      set(SDL_PIPEWIRE_SHARED   ON  CACHE BOOL "" FORCE)
  endif()
  
