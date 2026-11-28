@@ -1,0 +1,17 @@
+diff --git a/glue/rexglue-sdk-main/include/rex/ui/imgui_drawer.h b/glue/rexglue-sdk-main/include/rex/ui/imgui_drawer.h
+index c6c54d0..1e22723 100644
+--- a/glue/rexglue-sdk-main/include/rex/ui/imgui_drawer.h
++++ b/glue/rexglue-sdk-main/include/rex/ui/imgui_drawer.h
+@@ -108,6 +108,12 @@ class ImGuiDrawer : public WindowInputListener, public UIDrawer {
+   FontSetupCallback font_setup_;
+ 
+   ImGuiContext* internal_state_ = nullptr;
++
++ public:
++  // Liberty Series S: lets the gamepad overlay helper feed navigation input.
++  ImGuiContext* imgui_context() const { return internal_state_; }
++
++ private:
+   std::shared_ptr<std::atomic<bool>> input_capture_snapshot_ =
+       std::make_shared<std::atomic<bool>>(false);
+ 

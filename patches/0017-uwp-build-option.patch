@@ -14,10 +14,10 @@ index 0f920e1..4f79a9c 100644
  set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${REXGLUE_ROOT}/out/${REX_PLATFORM}")
  set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${REXGLUE_ROOT}/out/${REX_PLATFORM}")
 diff --git a/glue/rexglue-sdk-main/cmake/rexglue_helpers.cmake b/glue/rexglue-sdk-main/cmake/rexglue_helpers.cmake
-index 88f339e..6aa5a1f 100644
+index 88f339e..cecef11 100644
 --- a/glue/rexglue-sdk-main/cmake/rexglue_helpers.cmake
 +++ b/glue/rexglue-sdk-main/cmake/rexglue_helpers.cmake
-@@ -181,9 +181,19 @@ endfunction()
+@@ -181,9 +181,30 @@ endfunction()
  function(rexglue_configure_target target_name)
      cmake_parse_arguments(ARG "" "" "GPU_PLUGINS" ${ARGN})
  
@@ -36,6 +36,17 @@ index 88f339e..6aa5a1f 100644
 +        target_sources(${target_name} PRIVATE
 +            ${REXGLUE_SHARE_DIR}/windowed_app_main_sdl.cpp
 +            ${REXGLUE_SHARE_DIR}/rex_app.cpp)
++    endif()
++    if(WIN32 AND LSS_PLATFORM_DIR)
++        # Liberty Series S: controller shortcut (View + Menu) for the settings overlay.
++        target_sources(${target_name} PRIVATE "${LSS_PLATFORM_DIR}/common/lss_gamepad_overlay.cpp")
++        target_include_directories(${target_name} PRIVATE "${LSS_PLATFORM_DIR}/common")
++        target_compile_definitions(${target_name} PRIVATE LSS_GAMEPAD_OVERLAY=1)
++        if(LSS_UWP)
++            target_link_libraries(${target_name} PRIVATE xinputuap)
++        else()
++            target_link_libraries(${target_name} PRIVATE xinput)
++        endif()
 +    endif()
  
      target_compile_definitions(${target_name} PRIVATE
@@ -100,10 +111,18 @@ index b2b99ec..7edf2ef 100644
      const bool expose_sdl_gamepad_state = REXCVAR_GET(input_backend) == "sdl";
      auto sdl_driver = std::make_unique<sdl::SDLInputDriver>(nullptr, 0, expose_sdl_gamepad_state);
 diff --git a/glue/rexglue-sdk-main/src/ui/rex_app.cpp b/glue/rexglue-sdk-main/src/ui/rex_app.cpp
-index be7f1a7..fdcda52 100644
+index be7f1a7..7d87919 100644
 --- a/glue/rexglue-sdk-main/src/ui/rex_app.cpp
 +++ b/glue/rexglue-sdk-main/src/ui/rex_app.cpp
-@@ -29,8 +29,12 @@
+@@ -24,13 +24,20 @@
+ #include <rex/ui/overlay/achievements_overlay.h>
+ #include <rex/ui/overlay/console_overlay.h>
+ #include <rex/ui/overlay/debug_overlay.h>
++#if defined(LSS_GAMEPAD_OVERLAY)
++#include "lss_gamepad_overlay.h"  // platform/common
++#endif
+ #include <rex/ui/overlay/settings_overlay.h>
+ #include <rex/audio/audio_system.h>
  #if REX_PLATFORM_MAC && !REX_PLATFORM_IOS
  #include <rex/audio/coreaudio/coreaudio_audio_system.h>
  #else
@@ -116,7 +135,20 @@ index be7f1a7..fdcda52 100644
  #include <rex/input/input_system.h>
  #include <rex/input/input_trace.h>
  #include <rex/kernel/init.h>
-@@ -361,6 +365,8 @@ bool ReXApp::SetupPresentation() {
+@@ -59,7 +66,11 @@ namespace rex {
+ 
+ // --- ReXApp ---
+ 
+-ReXApp::~ReXApp() = default;
++ReXApp::~ReXApp() {
++#if defined(LSS_GAMEPAD_OVERLAY)
++  lss::StopGamepadOverlayToggle();
++#endif
++}
+ 
+ ReXApp::ReXApp(ui::WindowedAppContext& ctx, std::string_view name, PPCImageInfo ppc_info,
+                std::string_view usage)
+@@ -361,6 +372,8 @@ bool ReXApp::SetupPresentation() {
    config_.gpu_plugin = REXCVAR_GET(gpu_plugin);
  #if REX_PLATFORM_MAC && !REX_PLATFORM_IOS
    config_.audio_factory = REX_AUDIO_BACKEND(rex::audio::coreaudio::CoreAudioAudioSystem);
@@ -125,6 +157,27 @@ index be7f1a7..fdcda52 100644
  #else
    config_.audio_factory = REX_AUDIO_BACKEND(rex::audio::sdl::SDLAudioSystem);
  #endif
+@@ -470,6 +483,20 @@ void ReXApp::SetupOverlays(rex::ui::Presenter* presenter, rex::ui::ImmediateDraw
+     }
+     PublishInputOverlayState();
+   });
++#if defined(LSS_GAMEPAD_OVERLAY)
++  // Liberty Series S: hold View + Menu on a controller to open/close the settings.
++  lss::StartGamepadOverlayToggle(
++      app_context(), [this] { return imgui_drawer_ ? imgui_drawer_->imgui_context() : nullptr; },
++      [this] {
++        if (settings_overlay_) {
++          settings_overlay_.reset();
++        } else {
++          settings_overlay_ = std::make_unique<ui::SettingsDialog>(imgui_drawer_.get(), config_path_);
++        }
++        PublishInputOverlayState();
++      },
++      [this] { return settings_overlay_ != nullptr; });
++#endif
+   rex::ui::RegisterBind("bind_achievements", "F7", "Toggle achievements overlay", [this] {
+     if (achievements_overlay_) {
+       achievements_overlay_.reset();
 diff --git a/glue/rexglue-sdk-main/thirdparty/CMakeLists.txt b/glue/rexglue-sdk-main/thirdparty/CMakeLists.txt
 index 6c58b3d..76038d5 100644
 --- a/glue/rexglue-sdk-main/thirdparty/CMakeLists.txt
