@@ -1,0 +1,9 @@
+# Liberty Series S - GTA IV settings read at startup (keys are RexGlue cvar names).
+# The same file works on the Xbox: LocalState\LibertyRecomp\native.toml.
+
+# Render-target mode: "rov" = correct picture (slow on Intel iGPUs),
+# "rtv" = 2-4x faster but shows black tile bands on this laptop's Intel GPU.
+render_target_path_d3d12 = "rov"
+
+# Anisotropic texture filtering: 0 = off (faster), 3 = default.
+anisotropic_override = 0
