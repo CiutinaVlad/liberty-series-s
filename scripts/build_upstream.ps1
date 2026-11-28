@@ -108,7 +108,7 @@ $uwpArgs = @()
 if ($Uwp) { $binDir = "$binDir-UWP"; $uwpArgs = @("-B", $binDir, "-DLSS_UWP=ON", "-DREXGLUE_ENABLE_TRACY=OFF"); $log = $log -replace '\.log$', '-UWP.log' }
 if ($NoConfigure) { Remove-Item $log -ErrorAction SilentlyContinue }
 if (-not $NoConfigure) {
-cmake --preset $Preset -DUSE_CRYPTO=BCrypt -DLSS_GTA4_DESKTOP=ON -DLSS_D3D12=ON -DLSS_DYNAMIC_CRT=ON -DVCPKG_TARGET_TRIPLET=x64-windows-static-md "-DLSS_PLATFORM_DIR=$platform" $diagArgs "-DCMAKE_MODULE_PATH=$compat" "-DPYTHON_EXECUTABLE=$py" $uwpArgs 2>&1 | Tee-Object -FilePath $log
+cmake --preset $Preset -DUSE_CRYPTO=BCrypt -DLSS_GTA4_DESKTOP=ON -DLSS_D3D12=ON -DREXGLUE_ENABLE_TRACY=OFF -DLSS_DYNAMIC_CRT=ON -DVCPKG_TARGET_TRIPLET=x64-windows-static-md "-DLSS_PLATFORM_DIR=$platform" $diagArgs "-DCMAKE_MODULE_PATH=$compat" "-DPYTHON_EXECUTABLE=$py" $uwpArgs 2>&1 | Tee-Object -FilePath $log
 if ($LASTEXITCODE) { throw "Configure failed ($LASTEXITCODE). See $log" }
 }
 # Ninja build: stopping it (Ctrl+C) keeps finished objects; rerun this script to resume.

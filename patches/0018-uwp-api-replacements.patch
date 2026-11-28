@@ -89,10 +89,48 @@ index a90b3e5..ed3977b 100644
  #endif
  }
 diff --git a/glue/rexglue-sdk-main/src/ui/presenter.cpp b/glue/rexglue-sdk-main/src/ui/presenter.cpp
-index c81f558..4d028ee 100644
+index c81f558..7fd10b1 100644
 --- a/glue/rexglue-sdk-main/src/ui/presenter.cpp
 +++ b/glue/rexglue-sdk-main/src/ui/presenter.cpp
-@@ -1740,7 +1740,9 @@ void Presenter::UpdateSurfaceMonitorFromUIThread(bool old_monitor_potentially_di
+@@ -9,6 +9,8 @@
+  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
+  */
+ 
++#include <cstdlib>
++#include <cstdio>
+ #include <algorithm>
+ #include <chrono>
+ #include <atomic>
+@@ -611,6 +613,28 @@ bool Presenter::RefreshGuestOutput(
+     uint32_t display_aspect_ratio_y,
+     std::function<bool(GuestOutputRefreshContext& context)> refresher,
+     GuestOutputProvenance provenance) {
++  {
++    // Liberty Series S: LSS_FPS_LOG=1 prints guest frames per second to stderr
++    // every 2 s (the debug overlay has no stats provider in this app).
++    static const bool lss_fps_log = std::getenv("LSS_FPS_LOG") != nullptr;
++    if (lss_fps_log) {
++      static std::atomic<uint32_t> frames{0};
++      static std::atomic<uint64_t> window_start{0};
++      const uint64_t now = uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(
++                                        std::chrono::steady_clock::now().time_since_epoch())
++                                        .count());
++      uint64_t start = window_start.load();
++      if (!start) window_start.compare_exchange_strong(start, now);
++      const uint32_t count = frames.fetch_add(1) + 1;
++      start = window_start.load();
++      if (now - start >= 2000 && window_start.compare_exchange_strong(start, now)) {
++        frames.store(0);
++        std::fprintf(stderr, "LSS_FPS %.1f (%ux%u)\n", count * 1000.0 / double(now - start),
++                     frontbuffer_width, frontbuffer_height);
++        std::fflush(stderr);
++      }
++    }
++  }
+   GuestOutputProperties& writable_properties =
+       guest_output_properties_[guest_output_mailbox_writable_];
+   writable_properties.frontbuffer_width = frontbuffer_width;
+@@ -1740,7 +1764,9 @@ void Presenter::UpdateSurfaceMonitorFromUIThread(bool old_monitor_potentially_di
      // The HWND may be non-existent if the window has been closed and destroyed
      // (the HWND, not the rex::ui::Window) already.
      if (hwnd) {

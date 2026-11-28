@@ -4,4 +4,5 @@ rem Game data lives in D:\liberty-data (installed by gta4_install_cli).
 set LIBERTY_RECOMP_ROOT=D:\liberty-data
 set LSS_CRASH_LOG=D:\liberty-series-s\build\crash_stack.txt
 cd /d "%~dp0..\upstream\LibertyRecomp\out\build\x64-Clang-Release\gta4_desktop"
-start "" gta4_desktop.exe
+rem Faster GPU settings for laptops (Intel iGPU): RTV render targets, no AF, no 2x MSAA emulation.
+start "" gta4_desktop.exe --render_target_path_d3d12=rtv --anisotropic_override=0 --native_2x_msaa=false %*
