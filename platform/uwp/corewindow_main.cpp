@@ -97,6 +97,34 @@ LONG WINAPI CrashFilter(EXCEPTION_POINTERS* info) {
                      static_cast<unsigned long long>(record->ExceptionInformation[1]));
       }
       std::fprintf(file, "\n");
+      // Stack (module+offset per frame) by unwinding the exception context; symbolize
+      // on the PC against the build's PDBs.
+      CONTEXT context = *info->ContextRecord;
+      for (int frame = 0; frame < 40 && context.Rip; ++frame) {
+        HMODULE frame_module = nullptr;
+        wchar_t frame_name[MAX_PATH] = L"?";
+        if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                   GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                               reinterpret_cast<LPCWSTR>(context.Rip), &frame_module)) {
+          GetModuleFileNameW(frame_module, frame_name, MAX_PATH);
+        }
+        const wchar_t* base_name = wcsrchr(frame_name, L'\\');
+        std::fprintf(file, "  #%02d %ls+0x%llx\n", frame, base_name ? base_name + 1 : frame_name,
+                     static_cast<unsigned long long>(context.Rip -
+                                                     reinterpret_cast<uintptr_t>(frame_module)));
+        DWORD64 image_base = 0;
+        PRUNTIME_FUNCTION function = RtlLookupFunctionEntry(context.Rip, &image_base, nullptr);
+        if (!function) {
+          // Leaf function: return address is at [rsp].
+          context.Rip = *reinterpret_cast<DWORD64*>(context.Rsp);
+          context.Rsp += 8;
+          continue;
+        }
+        void* handler_data = nullptr;
+        DWORD64 establisher = 0;
+        RtlVirtualUnwind(UNW_FLAG_NHANDLER, image_base, context.Rip, function, &context,
+                         &handler_data, &establisher, nullptr);
+      }
       std::fclose(file);
     }
   }
@@ -116,6 +144,12 @@ void SetUpDiagnostics() {
     _wputenv_s(L"REX_LOG_FILE", (g_local_state + L"\\gta4.log").c_str());
     _wputenv_s(L"REX_LOG_FLUSH_INTERVAL", L"1");
   }
+  // Xbox: the GPU driver debug-breaks on the tiled (reserved) shared-memory buffer when
+  // tiles get mapped on demand; use one committed 512 MB buffer instead.
+  _wputenv_s(L"REX_D3D12_TILED_SHARED_MEMORY", L"false");
+  // Xbox: shaders translated with DXBC switch statements hang the GPU on the first
+  // loading screen; use the if-chain form (what the working Intel PC path uses).
+  _wputenv_s(L"REX_DXBC_SWITCH", L"false");
 }
 
 }  // namespace

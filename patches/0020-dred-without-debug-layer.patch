@@ -1,0 +1,15 @@
+diff --git a/glue/rexglue-sdk-main/src/ui/d3d12/d3d12_provider.cpp b/glue/rexglue-sdk-main/src/ui/d3d12/d3d12_provider.cpp
+index bf8252b..d5b1d26 100644
+--- a/glue/rexglue-sdk-main/src/ui/d3d12/d3d12_provider.cpp
++++ b/glue/rexglue-sdk-main/src/ui/d3d12/d3d12_provider.cpp
+@@ -227,7 +227,9 @@ bool D3D12Provider::Initialize() {
+       REXLOG_WARN("Failed to enable the Direct3D 12 debug layer");
+       debug = false;
+     }
+-
++  }
++  // Liberty Series S: DRED also without the debug layer (Xbox has none).
++  {
+     // Enable DRED (Device Removed Extended Data) for diagnosing GPU crashes.
+     {
+       Microsoft::WRL::ComPtr<ID3D12DeviceRemovedExtendedDataSettings> dred_settings;
