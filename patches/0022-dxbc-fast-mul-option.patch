@@ -1,0 +1,73 @@
+diff --git a/glue/rexglue-sdk-main/src/graphics/pipeline/shader/dxbc_translator_alu.cpp b/glue/rexglue-sdk-main/src/graphics/pipeline/shader/dxbc_translator_alu.cpp
+index 66834e5..d293630 100644
+--- a/glue/rexglue-sdk-main/src/graphics/pipeline/shader/dxbc_translator_alu.cpp
++++ b/glue/rexglue-sdk-main/src/graphics/pipeline/shader/dxbc_translator_alu.cpp
+@@ -11,12 +11,20 @@
+ 
+ #include <cfloat>
+ #include <cmath>
++#include <cstdlib>
+ 
+ #include <rex/assert.h>
+ #include <rex/graphics/pipeline/shader/dxbc_translator.h>
+ #include <rex/math.h>
+ 
+ namespace rex::graphics {
++
++// Liberty Series S: LSS_FAST_MUL drops the Shader Model 3 "0 * anything = 0" emulation
++// (min/eq/movc per multiply), shrinking big shaders that the Xbox compiler rejects.
++static bool LssFastMul() {
++  static const bool fast = std::getenv("LSS_FAST_MUL") != nullptr;
++  return fast;
++}
+ using namespace ucode;
+ 
+ void DxbcShaderTranslator::KillPixel(bool condition, const dxbc::Src& condition_src,
+@@ -91,7 +99,7 @@ void DxbcShaderTranslator::ProcessVectorAluOperation(
+       uint32_t multiplicands_different =
+           used_result_components &
+           ~instr.vector_operands[0].GetIdenticalComponents(instr.vector_operands[1]);
+-      if (multiplicands_different) {
++      if (multiplicands_different && !LssFastMul()) {
+         // Shader Model 3: +-0 or denormal * anything = +0.
+         uint32_t is_zero_temp = PushSystemTemp();
+         a_.OpMin(dxbc::Dest::R(is_zero_temp, multiplicands_different), operands[0].Abs(),
+@@ -192,7 +200,7 @@ void DxbcShaderTranslator::ProcessVectorAluOperation(
+       for (uint32_t i = 0; i < component_count; ++i) {
+         a_.OpMul(dxbc::Dest::R(system_temp_result_, i ? 0b0010 : 0b0001),
+                  operands[0].SelectFromSwizzled(i), operands[1].SelectFromSwizzled(i));
+-        if ((different & (1 << i)) != 0) {
++        if ((different & (1 << i)) != 0 && !LssFastMul()) {
+           // Shader Model 3: +-0 or denormal * anything = +0 (also not replacing
+           // true `0 + term` with movc of the term because +0 + -0 should result
+           // in +0, not -0).
+@@ -528,7 +536,8 @@ void DxbcShaderTranslator::ProcessVectorAluOperation(
+       if (used_result_components & 0b0010) {
+         a_.OpMul(dxbc::Dest::R(system_temp_result_, 0b0010), operands[0].SelectFromSwizzled(1),
+                  operands[1].SelectFromSwizzled(1));
+-        if (!(instr.vector_operands[0].GetIdenticalComponents(instr.vector_operands[1]) & 0b0010)) {
++        if (!(instr.vector_operands[0].GetIdenticalComponents(instr.vector_operands[1]) & 0b0010) &&
++            !LssFastMul()) {
+           // Shader Model 3: +-0 or denormal * anything = +0.
+           a_.OpMin(dxbc::Dest::R(system_temp_result_, 0b0100),
+                    operands[0].SelectFromSwizzled(1).Abs(),
+@@ -621,7 +630,8 @@ void DxbcShaderTranslator::ProcessScalarAluOperation(
+       break;
+     case AluScalarOpcode::kMuls:
+       a_.OpMul(ps_dest, operand_0_a, operand_0_b);
+-      if (instr.scalar_operands[0].components[0] != instr.scalar_operands[0].components[1]) {
++      if (instr.scalar_operands[0].components[0] != instr.scalar_operands[0].components[1] &&
++          !LssFastMul()) {
+         // Shader Model 3: +-0 or denormal * anything = +0.
+         uint32_t is_zero_temp = PushSystemTemp();
+         a_.OpMin(dxbc::Dest::R(is_zero_temp, 0b0001), operand_0_a.Abs(), operand_0_b.Abs());
+@@ -890,7 +900,8 @@ void DxbcShaderTranslator::ProcessScalarAluOperation(
+     case AluScalarOpcode::kMulsc0:
+     case AluScalarOpcode::kMulsc1:
+       a_.OpMul(ps_dest, operand_0_a, operand_1);
+-      if (!(instr.scalar_operands[0].GetIdenticalComponents(instr.scalar_operands[1]) & 0b0001)) {
++      if (!(instr.scalar_operands[0].GetIdenticalComponents(instr.scalar_operands[1]) & 0b0001) &&
++          !LssFastMul()) {
+         // Shader Model 3: +-0 or denormal * anything = +0.
+         uint32_t is_zero_temp = PushSystemTemp();
+         a_.OpMin(dxbc::Dest::R(is_zero_temp, 0b0001), operand_0_a.Abs(), operand_1.Abs());
