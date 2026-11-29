@@ -1,16 +1,17 @@
 diff --git a/glue/rexglue-sdk-main/src/graphics/d3d12/pipeline_cache.cpp b/glue/rexglue-sdk-main/src/graphics/d3d12/pipeline_cache.cpp
-index 8e6b854..a40e644 100644
+index 8e6b854..d3afadd 100644
 --- a/glue/rexglue-sdk-main/src/graphics/d3d12/pipeline_cache.cpp
 +++ b/glue/rexglue-sdk-main/src/graphics/d3d12/pipeline_cache.cpp
-@@ -11,6 +11,7 @@
+@@ -11,6 +11,8 @@
  
  #include "thirdparty/dxbc/DXBCChecksum.h"
  
++#include <cstdio>
 +#include <cstdlib>
  #include <algorithm>
  #include <atomic>
  #include <cinttypes>
-@@ -3029,7 +3030,39 @@ ID3D12PipelineState* PipelineCache::CreateD3D12Pipeline(
+@@ -3029,7 +3031,56 @@ ID3D12PipelineState* PipelineCache::CreateD3D12Pipeline(
    // Create the D3D12 pipeline state object.
    ID3D12Device* device = command_processor_.GetD3D12Provider().GetDevice();
    ID3D12PipelineState* state;
@@ -35,6 +36,23 @@ index 8e6b854..a40e644 100644
 +  if (lss_max_bytes && (state_desc.PS.BytecodeLength > lss_max_bytes ||
 +                        state_desc.VS.BytecodeLength > lss_max_bytes)) {
 +    REXGPU_WARN("LSS pipeline skipped VS {:016X} PS {:016X} (too large)", lss_vs, lss_ps);
++    // LSS_DUMP_DIR: write the skipped shaders' DXBC there for offline analysis.
++    if (const char* dir = std::getenv("LSS_DUMP_DIR")) {
++      auto dump = [dir](const char* kind, uint64_t hash, const D3D12_SHADER_BYTECODE& code) {
++        if (!code.pShaderBytecode || !code.BytecodeLength) return;
++        const std::string path = fmt::format("{}/{}_{:016X}.dxbc", dir, kind, hash);
++        if (FILE* f = std::fopen(path.c_str(), "rb")) {
++          std::fclose(f);
++          return;
++        }
++        if (FILE* f = std::fopen(path.c_str(), "wb")) {
++          std::fwrite(code.pShaderBytecode, 1, code.BytecodeLength, f);
++          std::fclose(f);
++        }
++      };
++      dump("vs", lss_vs, state_desc.VS);
++      dump("ps", lss_ps, state_desc.PS);
++    }
 +    return nullptr;
 +  }
 +  // LSS_SERIAL_PIPELINES: one CreateGraphicsPipelineState at a time (Xbox driver).

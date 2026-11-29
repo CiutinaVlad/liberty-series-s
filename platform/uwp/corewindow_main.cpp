@@ -162,6 +162,11 @@ void SetUpDiagnostics() {
   // The Xbox driver dies (DRIVER_INTERNAL_ERROR) compiling big (40-68 KB) shaders,
   // even one at a time: skip those pipelines until the shaders get smaller.
   _wputenv_s(L"LSS_MAX_SHADER_BYTES", L"40000");
+  if (!g_local_state.empty()) {
+    const std::wstring dump_dir = g_local_state + L"\\shaders";
+    CreateDirectoryW(dump_dir.c_str(), nullptr);
+    _wputenv_s(L"LSS_DUMP_DIR", dump_dir.c_str());
+  }
 }
 
 }  // namespace
