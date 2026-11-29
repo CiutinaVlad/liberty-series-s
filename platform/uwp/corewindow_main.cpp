@@ -160,7 +160,7 @@ void SetUpDiagnostics() {
   _wputenv_s(L"REX_D3D12_PIPELINE_CREATION_THREADS", L"2");
   // The shader cache on the USB drive holds pipelines from the laptop / earlier
   // builds; preloading all of them at startup crashes the Xbox driver.
-  _wputenv_s(L"REX_STORE_SHADERS", L"false");
+  _wputenv_s(L"REX_STORE_SHADERS", L"false");  // stored pipelines crash the driver at boot (0.2.24.0)
   _wputenv_s(L"LSS_PIPELINE_TRACE", L"1");
   // The Xbox driver dies (DRIVER_INTERNAL_ERROR) compiling big (40-68 KB) shaders,
   // even one at a time: skip those pipelines until the shaders get smaller.
