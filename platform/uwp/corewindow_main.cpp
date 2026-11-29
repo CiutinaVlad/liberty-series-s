@@ -143,7 +143,8 @@ void SetUpDiagnostics() {
     // Play build: no diagnostic tracing, warnings and errors only (the info-level
     // frame pacer / trace spam rotated 5 MB logs every few minutes).
     _wputenv_s(L"REX_DIAGNOSTICS", L"false");
-    _wputenv_s(L"REX_LOG_LEVEL", L"warning");
+    _wputenv_s(L"REX_LOG_LEVEL", L"warn");  // "warning" is not an accepted value
+    _wputenv_s(L"LSS_LOCAL_STATE", g_local_state.c_str());
     _wputenv_s(L"REX_LOG_FILE", (g_local_state + L"\\gta4.log").c_str());
     _wputenv_s(L"REX_LOG_FLUSH_INTERVAL", L"1");
   }
@@ -157,10 +158,10 @@ void SetUpDiagnostics() {
   // 512 MB of it: keep the texture cache small (defaults 384 / 768 MB).
   _wputenv_s(L"REX_TEXTURE_CACHE_MEMORY_LIMIT_SOFT", L"96");
   _wputenv_s(L"REX_TEXTURE_CACHE_MEMORY_LIMIT_HARD", L"160");
-  _wputenv_s(L"REX_D3D12_PIPELINE_CREATION_THREADS", L"2");
+  _wputenv_s(L"REX_D3D12_PIPELINE_CREATION_THREADS", L"4");
   // The shader cache on the USB drive holds pipelines from the laptop / earlier
   // builds; preloading all of them at startup crashes the Xbox driver.
-  _wputenv_s(L"REX_STORE_SHADERS", L"false");  // stored pipelines crash the driver at boot (0.2.24.0)
+  _wputenv_s(L"REX_STORE_SHADERS", L"true");  // pipeline cache (crashed in 0.2.24.0 before the jump fix)
   _wputenv_s(L"LSS_PIPELINE_TRACE", L"1");
   // The Xbox driver dies (DRIVER_INTERNAL_ERROR) compiling big (40-68 KB) shaders,
   // even one at a time: skip those pipelines until the shaders get smaller.

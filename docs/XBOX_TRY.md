@@ -45,3 +45,26 @@ Either turn on **Developer Mode** (Settings -> System -> For developers) and run
 double-click the `.msix`. For the laptop, the app reads `D:\liberty-data`; grant app
 packages access once with
 `icacls D:\liberty-data /grant "*S-1-15-2-1:(OI)(CI)M" /T`.
+
+## Status (2026-11-29, build 0.2.28.0)
+
+Works on the Series S (Dev Mode, App type Game): boots, intro cutscene and gameplay
+render with sound; car bodies draw. Deploy/test from the laptop with
+`scripts\xbox_deploy.ps1 [-WaitSeconds N]` (build, install, launch, pull gta4.log);
+console screenshots: Device Portal `/ext/screenshot?download=true`.
+
+Xbox-specific fixes (all in `platform/uwp/corewindow_main.cpp` env settings + patches 0016-0023):
+- Picture never reached the TV: presenter waited for an HMONITOR (none on CoreWindow).
+- GPU hang with DXBC `switch` control flow: `REX_DXBC_SWITCH=false` (if-chains).
+- Driver compiler crash (DRIVER_INTERNAL_ERROR) on big shaders using `continue`-based
+  jump dispatch: forward jumps are now emitted without `continue` (`LSS_NO_CONTINUE`);
+  remaining ones over 40 KB are skipped (`LSS_MAX_SHADER_BYTES`, `LSS_SKIP_ONLY_JUMPS`).
+- Texture cache limits lowered, tiled shared memory off, shader cache on again (0.2.27.0).
+- Exceptions in UI callbacks are caught and written to LocalState\crash.txt (0.2.28.0).
+
+Left to do:
+- Settings overlay (View+Menu) crashed in 0.2.26.0: needs the crash.txt from 0.2.28.0.
+- Stutter: first-time shader compiles (cache helps on later runs); freezes/crashes in
+  gameplay not diagnosed yet (logging was off by mistake in 0.2.23-0.2.27).
+- 1080p internal resolution needs fractional resolution scale (only integer 2x = 1440p
+  exists); 60 fps needs a patch for the game's 30 fps lock.

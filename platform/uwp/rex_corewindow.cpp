@@ -23,6 +23,7 @@
 
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
 #include <map>
 #include <memory>
@@ -38,6 +39,33 @@
 
 #include "rex_corewindow.h"
 
+
+// Liberty Series S: exceptions escaping a CoreDispatcher callback fail-fast the
+// process with no crash record; catch them, record them, keep running.
+template <typename F>
+static void LssGuarded(const char* where, F&& f) {
+  const char* what = nullptr;
+  std::string message;
+  try {
+    f();
+    return;
+  } catch (const std::exception& e) {
+    message = e.what();
+    what = message.c_str();
+  } catch (const winrt::hresult_error& e) {
+    message = winrt::to_string(e.message());
+    what = message.c_str();
+  } catch (...) {
+    what = "unknown exception";
+  }
+  REXLOG_ERROR("LSS: exception in {}: {}", where, what);
+  if (const char* dir = std::getenv("LSS_LOCAL_STATE")) {
+    if (FILE* file = std::fopen((std::string(dir) + "\\crash.txt").c_str(), "a")) {
+      std::fprintf(file, "exception in %s: %s\n", where, what);
+      std::fclose(file);
+    }
+  }
+}
 
 namespace wac = winrt::Windows::ApplicationModel::Core;
 namespace wuc = winrt::Windows::UI::Core;
@@ -70,7 +98,7 @@ class CoreWindowAppContext final : public WindowedAppContext {
   void NotifyUILoopOfPendingFunctions() override {
     // Thread-safe; wakes ProcessOneAndAllPending on the UI thread.
     dispatcher_.RunAsync(wuc::CoreDispatcherPriority::Normal,
-                         [this]() { ExecutePendingFunctionsFromUIThread(); });
+                         [this]() { LssGuarded("ui functions", [this] { ExecutePendingFunctionsFromUIThread(); }); });
   }
   void PlatformQuitFromUIThread() override {
     REXLOG_INFO("app-quit-trace: source=quit-from-ui-thread (corewindow)");
@@ -108,7 +136,7 @@ class CoreWindowWindow final : public Window {
     visibility_ =
         core_window.VisibilityChanged([this](auto&&, const wuc::VisibilityChangedEventArgs& args) {
           if (args.Visible()) {
-            OnPaint(true);
+            LssGuarded("paint", [this] { OnPaint(true); });
           }
         });
     closed_ = core_window.Closed([this](auto&&, auto&&) {
@@ -153,7 +181,7 @@ class CoreWindowWindow final : public Window {
     }
     context_.dispatcher().RunAsync(wuc::CoreDispatcherPriority::Normal, [this]() {
       paint_pending_ = false;
-      OnPaint();
+      LssGuarded("paint", [this] { OnPaint(); });
     });
   }
 
