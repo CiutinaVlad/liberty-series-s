@@ -89,7 +89,7 @@ index a90b3e5..ed3977b 100644
  #endif
  }
 diff --git a/glue/rexglue-sdk-main/src/ui/presenter.cpp b/glue/rexglue-sdk-main/src/ui/presenter.cpp
-index c81f558..9d8e8af 100644
+index c81f558..292af21 100644
 --- a/glue/rexglue-sdk-main/src/ui/presenter.cpp
 +++ b/glue/rexglue-sdk-main/src/ui/presenter.cpp
 @@ -9,6 +9,8 @@
@@ -101,7 +101,7 @@ index c81f558..9d8e8af 100644
  #include <algorithm>
  #include <chrono>
  #include <atomic>
-@@ -611,6 +613,28 @@ bool Presenter::RefreshGuestOutput(
+@@ -611,6 +613,30 @@ bool Presenter::RefreshGuestOutput(
      uint32_t display_aspect_ratio_y,
      std::function<bool(GuestOutputRefreshContext& context)> refresher,
      GuestOutputProvenance provenance) {
@@ -124,13 +124,15 @@ index c81f558..9d8e8af 100644
 +        std::fprintf(stderr, "LSS_FPS %.1f (%ux%u)\n", count * 1000.0 / double(now - start),
 +                     frontbuffer_width, frontbuffer_height);
 +        std::fflush(stderr);
++        REXLOG_INFO("LSS_FPS {:.1f} ({}x{})", count * 1000.0 / double(now - start),
++                    frontbuffer_width, frontbuffer_height);
 +      }
 +    }
 +  }
    GuestOutputProperties& writable_properties =
        guest_output_properties_[guest_output_mailbox_writable_];
    writable_properties.frontbuffer_width = frontbuffer_width;
-@@ -1740,7 +1764,9 @@ void Presenter::UpdateSurfaceMonitorFromUIThread(bool old_monitor_potentially_di
+@@ -1740,7 +1766,9 @@ void Presenter::UpdateSurfaceMonitorFromUIThread(bool old_monitor_potentially_di
      // The HWND may be non-existent if the window has been closed and destroyed
      // (the HWND, not the rex::ui::Window) already.
      if (hwnd) {
@@ -140,7 +142,7 @@ index c81f558..9d8e8af 100644
      }
    }
    if (old_monitor_potentially_disconnected || surface_win32_monitor_ != surface_new_win32_monitor) {
-@@ -1790,7 +1816,10 @@ bool Presenter::InSurfaceOnMonitorFromUIThread() const {
+@@ -1790,7 +1818,10 @@ bool Presenter::InSurfaceOnMonitorFromUIThread() const {
    if (!surface_) {
      return false;
    }

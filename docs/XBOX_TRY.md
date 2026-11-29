@@ -68,3 +68,13 @@ Left to do:
   gameplay not diagnosed yet (logging was off by mistake in 0.2.23-0.2.27).
 - 1080p internal resolution needs fractional resolution scale (only integer 2x = 1440p
   exists); 60 fps needs a patch for the game's 30 fps lock.
+
+### Update (build 0.2.34.0)
+- Logging: REX_DIAGNOSTICS must stay true (false also stops the log file); categories
+  limited to "logging" so the native trace/profiler/presenter hooks no longer cost CPU.
+- FPS counter in gta4.log (LSS_FPS): intro runs 31-38 fps at 1280x720.
+- Shader cache: ~370 pipelines are recreated at every launch (~66 s, at boot); the D3D12
+  pipeline library that would persist them is not supported on Xbox (removes the device).
+- Visuals: native.toml with "# lss-xbox" marker: 8x/16x anisotropic filtering, FSR upscale.
+- Pause-menu exit crash: no log/crash record; Device Portal crash dumps are enabled for
+  the package; read a dump with scripts/dump_info.py.

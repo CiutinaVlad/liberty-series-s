@@ -168,6 +168,11 @@ void SetUpDiagnostics() {
     // Play build: no diagnostic tracing, warnings and errors only (the info-level
     // frame pacer / trace spam rotated 5 MB logs every few minutes).
     _wputenv_s(L"REX_DIAGNOSTICS", L"true");  // false also stopped the log file (0.2.23-0.2.29)
+    // Only the "logging" category: the others (native trace/profilers, presenter,
+    // guest hooks) cost CPU every frame and flood the log.
+    _wputenv_s(L"REX_DIAGNOSTICS_CATEGORIES", L"logging");
+    _wputenv_s(L"LSS_FPS_LOG", L"1");
+    // LSS_PSO_LIBRARY (D3D12 pipeline library) is unsupported on Xbox and removes the device.
     _wputenv_s(L"REX_LOG_LEVEL", L"info");  // debugging crashes; "warning" is not accepted
     _wputenv_s(L"LSS_LOCAL_STATE", g_local_state.c_str());
     _wputenv_s(L"REX_LOG_FILE", (g_local_state + L"\\gta4.log").c_str());
