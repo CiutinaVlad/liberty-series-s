@@ -1,5 +1,5 @@
 diff --git a/glue/rexglue-sdk-main/src/graphics/d3d12/pipeline_cache.cpp b/glue/rexglue-sdk-main/src/graphics/d3d12/pipeline_cache.cpp
-index 8e6b854..fe0908f 100644
+index 8e6b854..ee95cdf 100644
 --- a/glue/rexglue-sdk-main/src/graphics/d3d12/pipeline_cache.cpp
 +++ b/glue/rexglue-sdk-main/src/graphics/d3d12/pipeline_cache.cpp
 @@ -11,6 +11,7 @@
@@ -10,7 +10,7 @@ index 8e6b854..fe0908f 100644
  #include <algorithm>
  #include <atomic>
  #include <cinttypes>
-@@ -3029,7 +3030,23 @@ ID3D12PipelineState* PipelineCache::CreateD3D12Pipeline(
+@@ -3029,7 +3030,33 @@ ID3D12PipelineState* PipelineCache::CreateD3D12Pipeline(
    // Create the D3D12 pipeline state object.
    ID3D12Device* device = command_processor_.GetD3D12Provider().GetDevice();
    ID3D12PipelineState* state;
@@ -26,6 +26,16 @@ index 8e6b854..fe0908f 100644
 +    REXGPU_INFO("LSS pipeline begin VS {:016X} PS {:016X} vs_bytes {} ps_bytes {}", lss_vs, lss_ps,
 +                state_desc.VS.BytecodeLength, state_desc.PS.BytecodeLength);
 +    rex::FlushLogging();
++  }
++  // LSS_MAX_SHADER_BYTES: skip pipelines with a larger VS/PS (Xbox driver test).
++  static const size_t lss_max_bytes = [] {
++    const char* v = std::getenv("LSS_MAX_SHADER_BYTES");
++    return v ? size_t(std::strtoull(v, nullptr, 10)) : size_t(0);
++  }();
++  if (lss_max_bytes && (state_desc.PS.BytecodeLength > lss_max_bytes ||
++                        state_desc.VS.BytecodeLength > lss_max_bytes)) {
++    REXGPU_WARN("LSS pipeline skipped VS {:016X} PS {:016X} (too large)", lss_vs, lss_ps);
++    return nullptr;
 +  }
 +  const HRESULT lss_hr = device->CreateGraphicsPipelineState(&state_desc, IID_PPV_ARGS(&state));
 +  if (lss_trace) {
