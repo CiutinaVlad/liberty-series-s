@@ -1,0 +1,37 @@
+diff --git a/glue/rexglue-sdk-main/src/graphics/d3d12/pipeline_cache.cpp b/glue/rexglue-sdk-main/src/graphics/d3d12/pipeline_cache.cpp
+index 8e6b854..fe0908f 100644
+--- a/glue/rexglue-sdk-main/src/graphics/d3d12/pipeline_cache.cpp
++++ b/glue/rexglue-sdk-main/src/graphics/d3d12/pipeline_cache.cpp
+@@ -11,6 +11,7 @@
+ 
+ #include "thirdparty/dxbc/DXBCChecksum.h"
+ 
++#include <cstdlib>
+ #include <algorithm>
+ #include <atomic>
+ #include <cinttypes>
+@@ -3029,7 +3030,23 @@ ID3D12PipelineState* PipelineCache::CreateD3D12Pipeline(
+   // Create the D3D12 pipeline state object.
+   ID3D12Device* device = command_processor_.GetD3D12Provider().GetDevice();
+   ID3D12PipelineState* state;
+-  if (FAILED(device->CreateGraphicsPipelineState(&state_desc, IID_PPV_ARGS(&state)))) {
++  // Liberty Series S: LSS_PIPELINE_TRACE logs each pipeline before/after creation, so a
++  // driver crash inside CreateGraphicsPipelineState names the shader pair.
++  static const bool lss_trace = std::getenv("LSS_PIPELINE_TRACE") != nullptr;
++  const uint64_t lss_vs = runtime_description.vertex_shader->shader().ucode_data_hash();
++  const uint64_t lss_ps = runtime_description.pixel_shader
++                              ? runtime_description.pixel_shader->shader().ucode_data_hash()
++                              : 0;
++  if (lss_trace) {
++    REXGPU_INFO("LSS pipeline begin VS {:016X} PS {:016X} vs_bytes {} ps_bytes {}", lss_vs, lss_ps,
++                state_desc.VS.BytecodeLength, state_desc.PS.BytecodeLength);
++    rex::FlushLogging();
++  }
++  const HRESULT lss_hr = device->CreateGraphicsPipelineState(&state_desc, IID_PPV_ARGS(&state));
++  if (lss_trace) {
++    REXGPU_INFO("LSS pipeline end VS {:016X} PS {:016X} hr {:08X}", lss_vs, lss_ps, uint32_t(lss_hr));
++  }
++  if (FAILED(lss_hr)) {
+     if (runtime_description.pixel_shader != nullptr) {
+       REXGPU_ERROR("Failed to create graphics pipeline with VS {:016X}, PS {:016X}",
+                    runtime_description.vertex_shader->shader().ucode_data_hash(),

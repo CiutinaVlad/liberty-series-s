@@ -150,6 +150,15 @@ void SetUpDiagnostics() {
   // Xbox: shaders translated with DXBC switch statements hang the GPU on the first
   // loading screen; use the if-chain form (what the working Intel PC path uses).
   _wputenv_s(L"REX_DXBC_SWITCH", L"false");
+  // Xbox "App" mode gives the GPU ~768 MB total and the shared-memory buffer takes
+  // 512 MB of it: keep the texture cache small (defaults 384 / 768 MB).
+  _wputenv_s(L"REX_TEXTURE_CACHE_MEMORY_LIMIT_SOFT", L"96");
+  _wputenv_s(L"REX_TEXTURE_CACHE_MEMORY_LIMIT_HARD", L"160");
+  _wputenv_s(L"REX_D3D12_PIPELINE_CREATION_THREADS", L"2");
+  // The shader cache on the USB drive holds pipelines from the laptop / earlier
+  // builds; preloading all of them at startup crashes the Xbox driver.
+  _wputenv_s(L"REX_STORE_SHADERS", L"false");
+  _wputenv_s(L"LSS_PIPELINE_TRACE", L"1");
 }
 
 }  // namespace
