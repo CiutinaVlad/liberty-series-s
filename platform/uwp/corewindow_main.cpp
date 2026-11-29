@@ -10,6 +10,7 @@
 #include <winrt/Windows.Storage.h>
 #include <winrt/Windows.UI.Core.h>
 
+#include <cstdio>
 #include <cstdlib>
 #include <memory>
 #include <string>
@@ -62,13 +63,71 @@ void SelectDataRoot() {
   }
 }
 
+// Early-test diagnostics: everything goes to LocalState so it can be fetched with
+// Device Portal's file explorer. startup.txt records each startup step (so the last
+// line shows how far it got); crash.txt records an unhandled exception.
+std::wstring g_local_state;
+
+void Trace(const char* step) {
+  if (g_local_state.empty()) return;
+  if (FILE* file = _wfopen((g_local_state + L"\\startup.txt").c_str(), L"a")) {
+    std::fprintf(file, "%llu %s\n", static_cast<unsigned long long>(GetTickCount64()), step);
+    std::fclose(file);
+  }
+}
+
+LONG WINAPI CrashFilter(EXCEPTION_POINTERS* info) {
+  if (!g_local_state.empty()) {
+    if (FILE* file = _wfopen((g_local_state + L"\\crash.txt").c_str(), L"a")) {
+      const auto* record = info->ExceptionRecord;
+      HMODULE module = nullptr;
+      wchar_t module_name[MAX_PATH] = L"?";
+      if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                                 GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                             static_cast<LPCWSTR>(record->ExceptionAddress), &module)) {
+        GetModuleFileNameW(module, module_name, MAX_PATH);
+      }
+      std::fprintf(file, "exception 0x%08lX at %ls+0x%llx", record->ExceptionCode, module_name,
+                   static_cast<unsigned long long>(
+                       reinterpret_cast<uintptr_t>(record->ExceptionAddress) -
+                       reinterpret_cast<uintptr_t>(module)));
+      if (record->NumberParameters >= 2) {
+        std::fprintf(file, " info=%llu addr=0x%llx",
+                     static_cast<unsigned long long>(record->ExceptionInformation[0]),
+                     static_cast<unsigned long long>(record->ExceptionInformation[1]));
+      }
+      std::fprintf(file, "\n");
+      std::fclose(file);
+    }
+  }
+  return EXCEPTION_CONTINUE_SEARCH;
+}
+
+void SetUpDiagnostics() {
+  try {
+    g_local_state =
+        std::wstring(winrt::Windows::Storage::ApplicationData::Current().LocalFolder().Path());
+  } catch (...) {
+  }
+  SetUnhandledExceptionFilter(CrashFilter);
+  if (!g_local_state.empty()) {
+    // RexGlue cvars also read REX_<NAME> environment variables.
+    _wputenv_s(L"REX_DIAGNOSTICS", L"true");
+    _wputenv_s(L"REX_LOG_FILE", (g_local_state + L"\\gta4.log").c_str());
+    _wputenv_s(L"REX_LOG_FLUSH_INTERVAL", L"1");
+  }
+}
+
 }  // namespace
 
 namespace {
 
 // Mirrors RunWindowedApp in windowed_app_main_sdl.cpp, minus SDL and argv.
 int RunWindowedAppOnCoreWindow(const winrt::Windows::UI::Core::CoreWindow& core_window) {
+  SetUpDiagnostics();
+  Trace("start");
   SelectDataRoot();
+  Trace(_wgetenv(L"LIBERTY_RECOMP_ROOT") ? "data root selected" : "no data root");
   char program[] = "gta4";
   char* argv[] = {program, nullptr};
   auto remaining = rex::cvar::Init(1, argv);
@@ -81,6 +140,7 @@ int RunWindowedAppOnCoreWindow(const winrt::Windows::UI::Core::CoreWindow& core_
     }
   }
   rex::InitLoggingEarly();
+  Trace("logging up");
 
   int result;
   {
@@ -88,7 +148,11 @@ int RunWindowedAppOnCoreWindow(const winrt::Windows::UI::Core::CoreWindow& core_
     auto& app_context = *context;
     std::unique_ptr<rex::ui::WindowedApp> app = rex::ui::GetWindowedAppCreator()(app_context);
     app->SetParsedArguments({});
-    result = app->OnInitialize() ? rex::ui::RunCoreWindowMessageLoop(app_context) : EXIT_FAILURE;
+    Trace("app created, initializing");
+    const bool initialized = app->OnInitialize();
+    Trace(initialized ? "initialized, running" : "OnInitialize failed");
+    result = initialized ? rex::ui::RunCoreWindowMessageLoop(app_context) : EXIT_FAILURE;
+    Trace("message loop ended");
     app->InvokeOnDestroy();
   }
   return result;
