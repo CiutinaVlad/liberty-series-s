@@ -167,6 +167,8 @@ void SetUpDiagnostics() {
   _wputenv_s(L"LSS_MAX_SHADER_BYTES", L"40000");
   // Only big shaders with jump dispatch (DXBC continue) crash the driver.
   _wputenv_s(L"LSS_SKIP_ONLY_JUMPS", L"1");
+  // Forward jumps without `continue` (translator), so those shaders compile on Xbox.
+  _wputenv_s(L"LSS_NO_CONTINUE", L"1");
   if (!g_local_state.empty()) {
     const std::wstring dump_dir = g_local_state + L"\\shaders";
     CreateDirectoryW(dump_dir.c_str(), nullptr);

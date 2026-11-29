@@ -1,0 +1,67 @@
+diff --git a/glue/rexglue-sdk-main/src/graphics/pipeline/shader/dxbc_translator.cpp b/glue/rexglue-sdk-main/src/graphics/pipeline/shader/dxbc_translator.cpp
+index 2c31a0e..561dc23 100644
+--- a/glue/rexglue-sdk-main/src/graphics/pipeline/shader/dxbc_translator.cpp
++++ b/glue/rexglue-sdk-main/src/graphics/pipeline/shader/dxbc_translator.cpp
+@@ -11,6 +11,7 @@
+ 
+ #include "thirdparty/dxbc/DXBCChecksum.h"
+ 
++#include <cstdlib>
+ #include <algorithm>
+ #include <atomic>
+ #include <cstring>
+@@ -29,6 +30,17 @@ REXCVAR_DEFINE_BOOL(dxbc_switch, true, "GPU/Shader", "Use switch statements in D
+ REXCVAR_DEFINE_BOOL(dxbc_source_map, false, "GPU/Shader", "Generate source maps for DXBC");
+ 
+ namespace rex::graphics {
++
++// Liberty Series S: LSS_NO_CONTINUE turns forward jumps (if-chain mode) into "set pc and
++// re-guard the rest of the current label block" instead of `continue`; the Xbox driver
++// compiler crashes on big shaders with continue-based dispatch. lss_current_label is the
++// cf index of the label block being emitted.
++static thread_local uint32_t lss_current_label = 0;
++static bool LssNoContinue() {
++  static const bool on = std::getenv("LSS_NO_CONTINUE") != nullptr;
++  return on;
++}
++
+ using namespace ucode;
+ 
+ // Notes about operands:
+@@ -903,6 +915,7 @@ void DxbcShaderTranslator::StartTranslation() {
+     return;
+   }
+ 
++  lss_current_label = 0;
+   // Start the main loop (for jumping to labels by setting pc and continuing).
+   a_.OpLoop();
+   // Switch and the first label (pc == 0).
+@@ -1661,6 +1674,7 @@ void DxbcShaderTranslator::ProcessLabel(uint32_t cf_index) {
+     // Go to the next label.
+     a_.OpCase(dxbc::Src::LU(cf_index));
+   } else {
++    lss_current_label = cf_index;
+     // Close the previous label.
+     a_.OpEndIf();
+     // if (pc <= cf_index)
+@@ -1847,6 +1861,20 @@ void DxbcShaderTranslator::ProcessJumpInstruction(const ParsedJumpInstruction& i
+   // the predicate check is on the flow control level too.
+   CloseInstructionPredication();
+ 
++  if (LssNoContinue() && !UseSwitchForControlFlow() &&
++      instr.target_address > lss_current_label) {
++    a_.OpMov(dxbc::Dest::R(system_temp_ps_pc_p0_a0_, 0b0010), dxbc::Src::LU(instr.target_address));
++    CloseExecConditionals();
++    // Re-guard the rest of this label block: runs only if no jump was taken
++    // (pc still <= the current label), like the if-chain label test.
++    a_.OpEndIf();
++    uint32_t test_temp = PushSystemTemp();
++    a_.OpUGE(dxbc::Dest::R(test_temp, 0b0001), dxbc::Src::LU(lss_current_label),
++             dxbc::Src::R(system_temp_ps_pc_p0_a0_, dxbc::Src::kYYYY));
++    a_.OpIf(true, dxbc::Src::R(test_temp, dxbc::Src::kXXXX));
++    PopSystemTemp();
++    return;
++  }
+   JumpToLabel(instr.target_address);
+ }
+ 
