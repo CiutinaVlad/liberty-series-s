@@ -62,10 +62,18 @@ index 51bb534..d4d79fe 100644
  }  // namespace ui
  }  // namespace rex
 diff --git a/glue/rexglue-sdk-main/src/ui/d3d12/d3d12_presenter.cpp b/glue/rexglue-sdk-main/src/ui/d3d12/d3d12_presenter.cpp
-index 033a3d2..ac6a87d 100644
+index 033a3d2..43cac74 100644
 --- a/glue/rexglue-sdk-main/src/ui/d3d12/d3d12_presenter.cpp
 +++ b/glue/rexglue-sdk-main/src/ui/d3d12/d3d12_presenter.cpp
-@@ -199,6 +199,7 @@ Surface::TypeFlags D3D12Presenter::GetSupportedSurfaceTypes() const {
+@@ -9,6 +9,7 @@
+  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
+  */
+ 
++#include <atomic>
+ #include <algorithm>
+ #include <climits>
+ #include <cmath>
+@@ -199,6 +200,7 @@ Surface::TypeFlags D3D12Presenter::GetSupportedSurfaceTypes() const {
  #if WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP | WINAPI_PARTITION_GAMES)
    types |= Surface::kTypeFlag_Win32Hwnd;
  #endif
@@ -73,7 +81,7 @@ index 033a3d2..ac6a87d 100644
    return types;
  }
  
-@@ -431,6 +432,16 @@ D3D12Presenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(Surface& new_sur
+@@ -431,6 +433,16 @@ D3D12Presenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(Surface& new_sur
          dxgi_factory->MakeWindowAssociation(surface_hwnd, DXGI_MWA_NO_ALT_ENTER);
        } break;
  #endif
@@ -90,3 +98,27 @@ index 033a3d2..ac6a87d 100644
        default:
          assert_unhandled_case(surface_type);
          REXLOG_ERROR(
+@@ -446,6 +458,8 @@ D3D12Presenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(Surface& new_sur
+     }
+     // From now on, in case of any failure, DestroySwapChain must be called
+     // before returning.
++    REXLOG_INFO("D3D12Presenter: swap chain {}x{} created", new_swap_chain_width,
++                new_swap_chain_height);
+     paint_context_.swap_chain_width = new_swap_chain_width;
+     paint_context_.swap_chain_height = new_swap_chain_height;
+     paint_context_.swap_chain_allows_tearing =
+@@ -1161,6 +1175,14 @@ Presenter::PaintResult D3D12Presenter::PaintAndPresentImpl(bool execute_ui_drawe
+   // Even if presentation has failed, work might have been enqueued anyway
+   // internally before the failure according to Jesse Natalie from the DirectX
+   // Discord server.
++  {
++    // Liberty Series S: log the first presents and any failure (Xbox black screen).
++    static std::atomic<uint32_t> lss_presents{0};
++    const uint32_t n = lss_presents.fetch_add(1);
++    if (n < 3 || n == 100 || n == 1000 || FAILED(present_result)) {
++      REXLOG_INFO("D3D12Presenter: present #{} hr {:08X}", n, uint32_t(present_result));
++    }
++  }
+   if (SUCCEEDED(present_result)) AcceptPacedPublication(guest_output_properties.provenance.publication_serial);
+   paint_context_.present_submission_tracker.NextSubmission();
+   switch (present_result) {

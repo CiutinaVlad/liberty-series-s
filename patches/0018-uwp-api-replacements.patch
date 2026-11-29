@@ -89,7 +89,7 @@ index a90b3e5..ed3977b 100644
  #endif
  }
 diff --git a/glue/rexglue-sdk-main/src/ui/presenter.cpp b/glue/rexglue-sdk-main/src/ui/presenter.cpp
-index c81f558..7fd10b1 100644
+index c81f558..9d8e8af 100644
 --- a/glue/rexglue-sdk-main/src/ui/presenter.cpp
 +++ b/glue/rexglue-sdk-main/src/ui/presenter.cpp
 @@ -9,6 +9,8 @@
@@ -140,6 +140,18 @@ index c81f558..7fd10b1 100644
      }
    }
    if (old_monitor_potentially_disconnected || surface_win32_monitor_ != surface_new_win32_monitor) {
+@@ -1790,7 +1816,10 @@ bool Presenter::InSurfaceOnMonitorFromUIThread() const {
+   if (!surface_) {
+     return false;
+   }
+-#if REX_PLATFORM_WIN32
++#if REX_PLATFORM_WIN32 && LSS_UWP
++  // CoreWindow has no HWND / HMONITOR: the surface is always on the display.
++  return true;
++#elif REX_PLATFORM_WIN32
+   return surface_win32_monitor_ != nullptr;
+ #else
+   return true;
 diff --git a/glue/rexglue-sdk-main/src/ui/surface_win.cpp b/glue/rexglue-sdk-main/src/ui/surface_win.cpp
 index 8cd18a1..71c862a 100644
 --- a/glue/rexglue-sdk-main/src/ui/surface_win.cpp
