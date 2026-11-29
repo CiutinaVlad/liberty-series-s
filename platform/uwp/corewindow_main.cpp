@@ -159,7 +159,8 @@ void SetUpDiagnostics() {
   // builds; preloading all of them at startup crashes the Xbox driver.
   _wputenv_s(L"REX_STORE_SHADERS", L"false");
   _wputenv_s(L"LSS_PIPELINE_TRACE", L"1");
-  // Test: the driver dies compiling ~66 KB pixel shaders; skip those for now.
+  // The Xbox driver dies (DRIVER_INTERNAL_ERROR) compiling big (40-68 KB) shaders,
+  // even one at a time: skip those pipelines until the shaders get smaller.
   _wputenv_s(L"LSS_MAX_SHADER_BYTES", L"40000");
 }
 

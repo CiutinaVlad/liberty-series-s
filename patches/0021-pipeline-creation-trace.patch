@@ -1,5 +1,5 @@
 diff --git a/glue/rexglue-sdk-main/src/graphics/d3d12/pipeline_cache.cpp b/glue/rexglue-sdk-main/src/graphics/d3d12/pipeline_cache.cpp
-index 8e6b854..ee95cdf 100644
+index 8e6b854..a40e644 100644
 --- a/glue/rexglue-sdk-main/src/graphics/d3d12/pipeline_cache.cpp
 +++ b/glue/rexglue-sdk-main/src/graphics/d3d12/pipeline_cache.cpp
 @@ -11,6 +11,7 @@
@@ -10,7 +10,7 @@ index 8e6b854..ee95cdf 100644
  #include <algorithm>
  #include <atomic>
  #include <cinttypes>
-@@ -3029,7 +3030,33 @@ ID3D12PipelineState* PipelineCache::CreateD3D12Pipeline(
+@@ -3029,7 +3030,39 @@ ID3D12PipelineState* PipelineCache::CreateD3D12Pipeline(
    // Create the D3D12 pipeline state object.
    ID3D12Device* device = command_processor_.GetD3D12Provider().GetDevice();
    ID3D12PipelineState* state;
@@ -37,7 +37,13 @@ index 8e6b854..ee95cdf 100644
 +    REXGPU_WARN("LSS pipeline skipped VS {:016X} PS {:016X} (too large)", lss_vs, lss_ps);
 +    return nullptr;
 +  }
++  // LSS_SERIAL_PIPELINES: one CreateGraphicsPipelineState at a time (Xbox driver).
++  static const bool lss_serial = std::getenv("LSS_SERIAL_PIPELINES") != nullptr;
++  static std::mutex lss_create_mutex;
++  std::unique_lock<std::mutex> lss_lock(lss_create_mutex, std::defer_lock);
++  if (lss_serial) lss_lock.lock();
 +  const HRESULT lss_hr = device->CreateGraphicsPipelineState(&state_desc, IID_PPV_ARGS(&state));
++  if (lss_lock.owns_lock()) lss_lock.unlock();
 +  if (lss_trace) {
 +    REXGPU_INFO("LSS pipeline end VS {:016X} PS {:016X} hr {:08X}", lss_vs, lss_ps, uint32_t(lss_hr));
 +  }
