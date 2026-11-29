@@ -12,6 +12,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 #include <memory>
 #include <string>
 #include <vector>
@@ -39,6 +40,29 @@ namespace {
 // game\default.xex wins: package LocalState, then a USB drive, then the laptop test
 // folder. App-container processes can only open folders whose ACL allows "ALL
 // APPLICATION PACKAGES" (LocalState and Xbox removable storage do).
+// The data root's native.toml wins over environment cvars. A copy made for the laptop
+// (AF off, ROV) is replaced once with Xbox defaults; a file carrying the marker line is
+// left alone so it can be tuned by hand.
+void WriteXboxConfig(const std::wstring& root) {
+  const std::wstring path = root + L"\\native.toml";
+  if (FILE* in = _wfopen(path.c_str(), L"rb")) {
+    char buffer[4096] = {};
+    std::fread(buffer, 1, sizeof(buffer) - 1, in);
+    std::fclose(in);
+    if (std::strstr(buffer, "# lss-xbox")) return;
+  }
+  if (FILE* out = _wfopen(path.c_str(), L"wb")) {
+    std::fputs(
+        "# lss-xbox: Liberty Series S settings for the Series S (keys are RexGlue cvars).\n"
+        "# Delete this file to get these defaults back.\n"
+        "anisotropic_override = 4          # 8x texture filtering\n"
+        "gta4_anisotropic_filtering = \"16x\"\n"
+        "present_effect = \"fsr\"            # FSR 1 upscale 720p -> TV (sharper)\n",
+        out);
+    std::fclose(out);
+  }
+}
+
 void SelectDataRoot() {
   std::vector<std::wstring> candidates;
   try {
@@ -55,6 +79,7 @@ void SelectDataRoot() {
     const std::wstring xex = root + L"\\game\\default.xex";
     if (GetFileAttributesW(xex.c_str()) != INVALID_FILE_ATTRIBUTES) {
       _wputenv_s(L"LIBERTY_RECOMP_ROOT", root.c_str());
+      WriteXboxConfig(root);
       return;
     }
   }
@@ -142,8 +167,8 @@ void SetUpDiagnostics() {
     // RexGlue cvars also read REX_<NAME> environment variables.
     // Play build: no diagnostic tracing, warnings and errors only (the info-level
     // frame pacer / trace spam rotated 5 MB logs every few minutes).
-    _wputenv_s(L"REX_DIAGNOSTICS", L"false");
-    _wputenv_s(L"REX_LOG_LEVEL", L"warn");  // "warning" is not an accepted value
+    _wputenv_s(L"REX_DIAGNOSTICS", L"true");  // false also stopped the log file (0.2.23-0.2.29)
+    _wputenv_s(L"REX_LOG_LEVEL", L"info");  // debugging crashes; "warning" is not accepted
     _wputenv_s(L"LSS_LOCAL_STATE", g_local_state.c_str());
     _wputenv_s(L"REX_LOG_FILE", (g_local_state + L"\\gta4.log").c_str());
     _wputenv_s(L"REX_LOG_FLUSH_INTERVAL", L"1");
