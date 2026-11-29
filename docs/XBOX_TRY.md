@@ -1,3 +1,7 @@
+> **Status 2026-11-29:** build 0.2.37.0 is installed on the Series S and boots/plays (720p, 8x/16x filtering, FSR upscale, ~31-48 fps).
+> Open: crash on Back in the pause menu (Device Portal crash dumps enabled for 0.2.37.0), first-time shader stutter, 2x resolution blocked by a driver break in scaled-resolve tiled memory.
+> Saves go to E:\LibertyRecomp\saves (safehouse bed / autosave); not yet confirmed written.
+
 # Trying the GTA IV UWP build on the Series S (first test)
 
 Package (built 2026-11-28, untested on hardware):

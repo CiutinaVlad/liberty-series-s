@@ -49,11 +49,11 @@ void WriteXboxConfig(const std::wstring& root) {
     char buffer[4096] = {};
     std::fread(buffer, 1, sizeof(buffer) - 1, in);
     std::fclose(in);
-    if (std::strstr(buffer, "# lss-xbox")) return;
+    if (std::strstr(buffer, "# lss-xbox2")) return;
   }
   if (FILE* out = _wfopen(path.c_str(), L"wb")) {
     std::fputs(
-        "# lss-xbox: Liberty Series S settings for the Series S (keys are RexGlue cvars).\n"
+        "# lss-xbox2: Liberty Series S settings for the Series S (keys are RexGlue cvars).\n"
         "# Delete this file to get these defaults back.\n"
         "anisotropic_override = 4          # 8x texture filtering\n"
         "gta4_anisotropic_filtering = \"16x\"\n"
