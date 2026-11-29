@@ -140,7 +140,10 @@ void SetUpDiagnostics() {
   SetUnhandledExceptionFilter(CrashFilter);
   if (!g_local_state.empty()) {
     // RexGlue cvars also read REX_<NAME> environment variables.
-    _wputenv_s(L"REX_DIAGNOSTICS", L"true");
+    // Play build: no diagnostic tracing, warnings and errors only (the info-level
+    // frame pacer / trace spam rotated 5 MB logs every few minutes).
+    _wputenv_s(L"REX_DIAGNOSTICS", L"false");
+    _wputenv_s(L"REX_LOG_LEVEL", L"warning");
     _wputenv_s(L"REX_LOG_FILE", (g_local_state + L"\\gta4.log").c_str());
     _wputenv_s(L"REX_LOG_FLUSH_INTERVAL", L"1");
   }
@@ -162,6 +165,8 @@ void SetUpDiagnostics() {
   // The Xbox driver dies (DRIVER_INTERNAL_ERROR) compiling big (40-68 KB) shaders,
   // even one at a time: skip those pipelines until the shaders get smaller.
   _wputenv_s(L"LSS_MAX_SHADER_BYTES", L"40000");
+  // Only big shaders with jump dispatch (DXBC continue) crash the driver.
+  _wputenv_s(L"LSS_SKIP_ONLY_JUMPS", L"1");
   if (!g_local_state.empty()) {
     const std::wstring dump_dir = g_local_state + L"\\shaders";
     CreateDirectoryW(dump_dir.c_str(), nullptr);
