@@ -172,6 +172,8 @@ void SetUpDiagnostics() {
     // guest hooks) cost CPU every frame and flood the log.
     _wputenv_s(L"REX_DIAGNOSTICS_CATEGORIES", L"logging");
     _wputenv_s(L"LSS_FPS_LOG", L"1");
+    // 2x internal resolution (REX_DRAW_RESOLUTION_SCALE_X/Y=2) gets the app killed at
+    // boot on the Series S (0.2.35.0, likely memory); integer scales only.
     // LSS_PSO_LIBRARY (D3D12 pipeline library) is unsupported on Xbox and removes the device.
     _wputenv_s(L"REX_LOG_LEVEL", L"info");  // debugging crashes; "warning" is not accepted
     _wputenv_s(L"LSS_LOCAL_STATE", g_local_state.c_str());
