@@ -1,0 +1,18 @@
+diff --git a/glue/rexglue-sdk-main/src/graphics/d3d12/render_target_cache.cpp b/glue/rexglue-sdk-main/src/graphics/d3d12/render_target_cache.cpp
+index 8e269c4..2c22451 100644
+--- a/glue/rexglue-sdk-main/src/graphics/d3d12/render_target_cache.cpp
++++ b/glue/rexglue-sdk-main/src/graphics/d3d12/render_target_cache.cpp
+@@ -1211,6 +1211,13 @@ bool D3D12RenderTargetCache::Resolve(const memory::Memory& memory, D3D12SharedMe
+           } else {
+             ++direct_resolve_fallback_count_;
+           }
++          // Liberty Series S: how many resolves take the direct path vs the EDRAM
++          // dump fallback (diagnostics for the resolve cost on the Series S).
++          if (((direct_resolve_success_count_ + direct_resolve_fallback_count_) & 4095) == 0) {
++            REXGPU_INFO("LSS_RESOLVE direct={} fallback={} scaled={}",
++                        direct_resolve_success_count_, direct_resolve_fallback_count_,
++                        draw_resolution_scaled);
++          }
+         }
+         if (!direct_resolved) {
+           // Dump the current contents of the render targets owning the affected

@@ -83,6 +83,8 @@ QuickMenu::QuickMenu(rex::ui::ImGuiDrawer* drawer, std::filesystem::path save_pa
        {"Off", "FXAA", "FXAA extreme"}, "Cheap post AA."},
       {"Background shader compile", "async_shader_compilation", {"true", "false"},
        {"On", "Off"}, "On = fewer hitches, objects may pop in for a frame."},
+      {"Copy path (test)", "direct_host_resolve", {"true", "false"}, {"Direct", "EDRAM dump"},
+       "Test: how the game's ~30 copies per frame are done. Compare FPS/GPU % in the same spot."},
       {"Occlusion queries", "occlusion_query_enable", {"true", "false"},
        {"On", "Off"}, "Off can save GPU time; may cause lens flare glitches."},
   };

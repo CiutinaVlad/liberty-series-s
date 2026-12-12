@@ -73,6 +73,7 @@ class GpuPassTimer {
     slot.labels.push_back({label, draws_hint});
     last_label_ = label;
   }
+  bool IsNewLabel(uint64_t label) const { return open_ && label != last_label_; }
   void CountDraw() {
     if (open_ && !slots_[current_].labels.empty()) ++slots_[current_].labels.back().draws;
   }
@@ -149,12 +150,16 @@ class GpuPassTimer {
   static constexpr uint64_t kResolveLabel = 2;
   static constexpr uint64_t kOtherLabel = 3;
   static constexpr uint64_t kEndLabel = 4;
+  // Render-target cache Update() when the render targets change: EDRAM ownership
+  // transfers, loads and stores between render targets.
+  static constexpr uint64_t kTransferLabel = 5;
 
  private:
   static std::string Describe(uint64_t key) {
     char s[120];
     if (key == kResolveLabel) return "resolve/copy";
     if (key == kOtherLabel) return "frame start/other";
+    if (key == kTransferLabel) return "render target switch (EDRAM transfers)";
     if (!(key >> 63)) return "?";
     const uint32_t color_info = uint32_t(key >> 40) & 0xFFFFF;
     const uint32_t depth_info = uint32_t(key >> 24) & 0xFFFF;
