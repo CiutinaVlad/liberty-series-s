@@ -1,5 +1,5 @@
-// Liberty Series S: controller shortcut + ImGui gamepad navigation for the settings
-// overlay. See lss_gamepad_overlay.h.
+// Liberty Series S: controller quick menu, perf HUD and ImGui gamepad navigation.
+// See lss_gamepad_overlay.h.
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
@@ -8,21 +8,36 @@
 
 #include <atomic>
 #include <chrono>
+#include <memory>
 #include <thread>
 
 #include <imgui.h>
+#include <rex/cvar.h>
+#include <rex/ui/imgui_drawer.h>
 #include <rex/ui/windowed_app_context.h>
 
 #include "lss_gamepad_overlay.h"
+#include "quick_menu/perf_hud.h"
+#include "quick_menu/quick_menu.h"
 
 namespace lss {
 namespace {
 
-struct Poller {
+using liberty::series_s::PerfHud;
+using liberty::series_s::QuickMenu;
+using liberty::series_s::QuickMenuPad;
+
+struct State {
+  rex::ui::WindowedAppContext* app_context = nullptr;
+  GamepadOverlayHooks hooks;
   std::atomic<bool> stop{false};
+  std::atomic<bool> menu_open{false};
   std::thread thread;
+  // UI thread only.
+  std::unique_ptr<QuickMenu> menu;
+  std::unique_ptr<PerfHud> hud;
 };
-Poller* g_poller = nullptr;
+State* g_state = nullptr;
 
 struct PadState {
   WORD buttons = 0;
@@ -40,6 +55,56 @@ bool ReadPad(PadState& out) {
     }
   }
   return false;
+}
+
+#if !defined(LSS_UWP)
+// PC testing without a controller: arrows, Enter (A), Backspace (B), S (X, save),
+// R (Y, default). Only read while the quick menu is open.
+void MergeKeyboard(PadState& pad) {
+  auto down = [](int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; };
+  if (down(VK_UP)) pad.buttons |= XINPUT_GAMEPAD_DPAD_UP;
+  if (down(VK_DOWN)) pad.buttons |= XINPUT_GAMEPAD_DPAD_DOWN;
+  if (down(VK_LEFT)) pad.buttons |= XINPUT_GAMEPAD_DPAD_LEFT;
+  if (down(VK_RIGHT)) pad.buttons |= XINPUT_GAMEPAD_DPAD_RIGHT;
+  if (down(VK_RETURN)) pad.buttons |= XINPUT_GAMEPAD_A;
+  if (down(VK_BACK)) pad.buttons |= XINPUT_GAMEPAD_B;
+  if (down('S')) pad.buttons |= XINPUT_GAMEPAD_X;
+  if (down('R')) pad.buttons |= XINPUT_GAMEPAD_Y;
+}
+#endif
+
+QuickMenuPad ToMenuPad(const PadState& pad) {
+  QuickMenuPad m;
+  const float lx = float(pad.lx) / 32767.0f, ly = float(pad.ly) / 32767.0f;
+  m.up = (pad.buttons & XINPUT_GAMEPAD_DPAD_UP) || ly > 0.5f;
+  m.down = (pad.buttons & XINPUT_GAMEPAD_DPAD_DOWN) || ly < -0.5f;
+  m.left = (pad.buttons & XINPUT_GAMEPAD_DPAD_LEFT) || lx < -0.5f;
+  m.right = (pad.buttons & XINPUT_GAMEPAD_DPAD_RIGHT) || lx > 0.5f;
+  m.a = pad.buttons & XINPUT_GAMEPAD_A;
+  m.b = pad.buttons & XINPUT_GAMEPAD_B;
+  m.x = pad.buttons & XINPUT_GAMEPAD_X;
+  m.y = pad.buttons & XINPUT_GAMEPAD_Y;
+  return m;
+}
+
+// UI thread: the HUD exists only while enabled, so a hidden HUD costs nothing.
+void SyncHud(State& s) {
+  const bool want = REXCVAR_GET(liberty_perf_hud) != 0;
+  if (want && !s.hud) {
+    if (auto* drawer = s.hooks.drawer ? s.hooks.drawer() : nullptr) {
+      s.hud = std::make_unique<PerfHud>(drawer);
+    }
+  } else if (!want && s.hud) {
+    s.hud.reset();
+  }
+}
+
+void CloseMenu(State& s) {
+  if (!s.menu) return;
+  s.menu.reset();
+  s.menu_open.store(false, std::memory_order_release);
+  SyncHud(s);
+  if (s.hooks.state_changed) s.hooks.state_changed();
 }
 
 void Feed(ImGuiContext* context, const PadState& pad, const PadState& prev) {
@@ -81,38 +146,76 @@ void Feed(ImGuiContext* context, const PadState& pad, const PadState& prev) {
 
 }  // namespace
 
-void StartGamepadOverlayToggle(rex::ui::WindowedAppContext& app_context,
-                               std::function<ImGuiContext*()> imgui, std::function<void()> toggle,
-                               std::function<bool()> is_open) {
-  if (g_poller) return;
-  g_poller = new Poller;
-  Poller* poller = g_poller;
-  poller->thread = std::thread([poller, &app_context, imgui, toggle, is_open] {
+void ToggleQuickMenu() {
+  State* s = g_state;
+  if (!s) return;
+  if (s->menu) {
+    CloseMenu(*s);
+    return;
+  }
+  auto* drawer = s->hooks.drawer ? s->hooks.drawer() : nullptr;
+  if (!drawer) return;
+  s->menu = std::make_unique<QuickMenu>(drawer, s->hooks.config_path, [s] {
+    // Runs inside the menu's Draw: destroy it afterwards.
+    s->app_context->CallInUIThreadDeferred([s] {
+      if (g_state == s) CloseMenu(*s);
+    });
+  });
+  s->menu_open.store(true, std::memory_order_release);
+  if (s->hooks.state_changed) s->hooks.state_changed();
+}
+
+bool QuickMenuOpen() {
+  State* s = g_state;
+  return s && s->menu_open.load(std::memory_order_acquire);
+}
+
+void StartGamepadOverlayToggle(rex::ui::WindowedAppContext& app_context, GamepadOverlayHooks hooks) {
+  if (g_state) return;
+  g_state = new State;
+  State* s = g_state;
+  s->app_context = &app_context;
+  s->hooks = std::move(hooks);
+  SyncHud(*s);
+  s->thread = std::thread([s] {
     using clock = std::chrono::steady_clock;
     PadState prev{};
     clock::time_point combo_start{};
     bool combo_fired = false;
-    while (!poller->stop.load()) {
+    while (!s->stop.load()) {
       PadState pad{};
       const bool connected = ReadPad(pad);
+#if !defined(LSS_UWP)
+      if (s->menu_open.load(std::memory_order_acquire)) MergeKeyboard(pad);
+#endif
       const bool combo = connected && (pad.buttons & XINPUT_GAMEPAD_BACK) &&
                          (pad.buttons & XINPUT_GAMEPAD_START);
       if (combo) {
         if (combo_start == clock::time_point{}) combo_start = clock::now();
         if (!combo_fired && clock::now() - combo_start > std::chrono::milliseconds(600)) {
           combo_fired = true;
-          app_context.CallInUIThread(toggle);
+          s->app_context->CallInUIThread([] { ToggleQuickMenu(); });
         }
       } else {
         combo_start = {};
         combo_fired = false;
       }
-      if (connected && (pad.buttons != prev.buttons || pad.lx != prev.lx || pad.ly != prev.ly)) {
+      if (s->menu_open.load(std::memory_order_acquire)) {
+        // Every tick (not only on change): the menu auto-repeats held directions.
+        const QuickMenuPad menu_pad = combo ? QuickMenuPad{} : ToMenuPad(pad);
+        s->app_context->CallInUIThread([s, menu_pad] {
+          if (g_state != s || !s->menu) return;
+          s->menu->SetPad(menu_pad);
+          SyncHud(*s);  // "Performance overlay" changes apply live
+        });
+      } else if (connected &&
+                 (pad.buttons != prev.buttons || pad.lx != prev.lx || pad.ly != prev.ly)) {
         const PadState now = pad, before = prev;
-        app_context.CallInUIThread([imgui, is_open, toggle, now, before] {
-          if (!is_open()) return;
-          // B closes the overlay when nothing inside it is active.
-          Feed(imgui(), now, before);
+        s->app_context->CallInUIThread([s, now, before] {
+          if (g_state != s || !s->hooks.settings_open || !s->hooks.settings_open()) return;
+          if (auto* drawer = s->hooks.drawer ? s->hooks.drawer() : nullptr) {
+            Feed(drawer->imgui_context(), now, before);
+          }
         });
       }
       prev = pad;
@@ -122,11 +225,14 @@ void StartGamepadOverlayToggle(rex::ui::WindowedAppContext& app_context,
 }
 
 void StopGamepadOverlayToggle() {
-  if (!g_poller) return;
-  g_poller->stop = true;
-  if (g_poller->thread.joinable()) g_poller->thread.join();
-  delete g_poller;
-  g_poller = nullptr;
+  State* s = g_state;
+  if (!s) return;
+  s->stop = true;
+  if (s->thread.joinable()) s->thread.join();
+  s->menu.reset();
+  s->hud.reset();
+  g_state = nullptr;
+  delete s;
 }
 
 }  // namespace lss

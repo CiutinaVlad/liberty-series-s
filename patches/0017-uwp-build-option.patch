@@ -14,10 +14,10 @@ index 0f920e1..4f79a9c 100644
  set(CMAKE_LIBRARY_OUTPUT_DIRECTORY "${REXGLUE_ROOT}/out/${REX_PLATFORM}")
  set(CMAKE_ARCHIVE_OUTPUT_DIRECTORY "${REXGLUE_ROOT}/out/${REX_PLATFORM}")
 diff --git a/glue/rexglue-sdk-main/cmake/rexglue_helpers.cmake b/glue/rexglue-sdk-main/cmake/rexglue_helpers.cmake
-index 88f339e..cecef11 100644
+index 88f339e..efb56cc 100644
 --- a/glue/rexglue-sdk-main/cmake/rexglue_helpers.cmake
 +++ b/glue/rexglue-sdk-main/cmake/rexglue_helpers.cmake
-@@ -181,9 +181,30 @@ endfunction()
+@@ -181,9 +181,34 @@ endfunction()
  function(rexglue_configure_target target_name)
      cmake_parse_arguments(ARG "" "" "GPU_PLUGINS" ${ARGN})
  
@@ -39,8 +39,12 @@ index 88f339e..cecef11 100644
 +    endif()
 +    if(WIN32 AND LSS_PLATFORM_DIR)
 +        # Liberty Series S: controller shortcut (View + Menu) for the settings overlay.
-+        target_sources(${target_name} PRIVATE "${LSS_PLATFORM_DIR}/common/lss_gamepad_overlay.cpp")
-+        target_include_directories(${target_name} PRIVATE "${LSS_PLATFORM_DIR}/common")
++        # Quick menu (View + Menu) and performance overlay: platform/uwp/quick_menu.
++        target_sources(${target_name} PRIVATE "${LSS_PLATFORM_DIR}/common/lss_gamepad_overlay.cpp"
++            "${LSS_PLATFORM_DIR}/uwp/quick_menu/quick_menu.cpp"
++            "${LSS_PLATFORM_DIR}/uwp/quick_menu/perf_hud.cpp")
++        target_include_directories(${target_name} PRIVATE "${LSS_PLATFORM_DIR}/common"
++            "${LSS_PLATFORM_DIR}/uwp")
 +        target_compile_definitions(${target_name} PRIVATE LSS_GAMEPAD_OVERLAY=1)
 +        if(LSS_UWP)
 +            target_link_libraries(${target_name} PRIVATE xinputuap)
@@ -111,7 +115,7 @@ index b2b99ec..7edf2ef 100644
      const bool expose_sdl_gamepad_state = REXCVAR_GET(input_backend) == "sdl";
      auto sdl_driver = std::make_unique<sdl::SDLInputDriver>(nullptr, 0, expose_sdl_gamepad_state);
 diff --git a/glue/rexglue-sdk-main/src/ui/rex_app.cpp b/glue/rexglue-sdk-main/src/ui/rex_app.cpp
-index be7f1a7..7d87919 100644
+index be7f1a7..9f66393 100644
 --- a/glue/rexglue-sdk-main/src/ui/rex_app.cpp
 +++ b/glue/rexglue-sdk-main/src/ui/rex_app.cpp
 @@ -24,13 +24,20 @@
@@ -148,7 +152,22 @@ index be7f1a7..7d87919 100644
  
  ReXApp::ReXApp(ui::WindowedAppContext& ctx, std::string_view name, PPCImageInfo ppc_info,
                 std::string_view usage)
-@@ -361,6 +372,8 @@ bool ReXApp::SetupPresentation() {
+@@ -292,8 +303,12 @@ bool ReXApp::ConstructRuntime(const PathConfig& paths) {
+         const bool title_captured = capture->title.load(std::memory_order_acquire);
+         const bool overlay_present = capture->overlay.load(std::memory_order_acquire);
+         const bool imgui_captured = imgui_capture->load(std::memory_order_acquire);
+-        const bool active = !capture->stopping.load(std::memory_order_acquire) &&
+-                            !title_captured && !(overlay_present && imgui_captured);
++        bool active = !capture->stopping.load(std::memory_order_acquire) &&
++                      !title_captured && !(overlay_present && imgui_captured);
++#if defined(LSS_GAMEPAD_OVERLAY)
++        // The quick menu owns the controller while it is open.
++        if (lss::QuickMenuOpen()) active = false;
++#endif
+         if (rex::input::IsInputTraceEnabled()) {
+           const int32_t state = active ? 1 : 0;
+           const int32_t previous =
+@@ -361,6 +376,8 @@ bool ReXApp::SetupPresentation() {
    config_.gpu_plugin = REXCVAR_GET(gpu_plugin);
  #if REX_PLATFORM_MAC && !REX_PLATFORM_IOS
    config_.audio_factory = REX_AUDIO_BACKEND(rex::audio::coreaudio::CoreAudioAudioSystem);
@@ -157,27 +176,43 @@ index be7f1a7..7d87919 100644
  #else
    config_.audio_factory = REX_AUDIO_BACKEND(rex::audio::sdl::SDLAudioSystem);
  #endif
-@@ -470,6 +483,20 @@ void ReXApp::SetupOverlays(rex::ui::Presenter* presenter, rex::ui::ImmediateDraw
+@@ -470,6 +487,22 @@ void ReXApp::SetupOverlays(rex::ui::Presenter* presenter, rex::ui::ImmediateDraw
      }
      PublishInputOverlayState();
    });
 +#if defined(LSS_GAMEPAD_OVERLAY)
 +  // Liberty Series S: hold View + Menu on a controller to open/close the settings.
++  // Opens the quick menu (platform/uwp/quick_menu), which loads and saves config_path_,
++  // the same native.toml boot reads. F4 keeps the full list.
 +  lss::StartGamepadOverlayToggle(
-+      app_context(), [this] { return imgui_drawer_ ? imgui_drawer_->imgui_context() : nullptr; },
-+      [this] {
-+        if (settings_overlay_) {
-+          settings_overlay_.reset();
-+        } else {
-+          settings_overlay_ = std::make_unique<ui::SettingsDialog>(imgui_drawer_.get(), config_path_);
-+        }
-+        PublishInputOverlayState();
-+      },
-+      [this] { return settings_overlay_ != nullptr; });
++      app_context(),
++      lss::GamepadOverlayHooks{
++          .drawer = [this] { return imgui_drawer_.get(); },
++          .settings_open = [this] { return settings_overlay_ != nullptr; },
++          .state_changed = [this] { PublishInputOverlayState(); },
++          .config_path = config_path_,
++      });
++  rex::ui::RegisterBind("bind_quick_menu", "F6", "Toggle quick menu", [] {
++    lss::ToggleQuickMenu();
++  });
 +#endif
    rex::ui::RegisterBind("bind_achievements", "F7", "Toggle achievements overlay", [this] {
      if (achievements_overlay_) {
        achievements_overlay_.reset();
+@@ -483,8 +516,11 @@ void ReXApp::SetupOverlays(rex::ui::Presenter* presenter, rex::ui::ImmediateDraw
+ }
+ 
+ void ReXApp::PublishInputOverlayState() {
+-  input_capture_->overlay.store(debug_overlay_ || console_overlay_ || settings_overlay_ ||
+-                                 achievements_overlay_, std::memory_order_release);
++  bool overlay = debug_overlay_ || console_overlay_ || settings_overlay_ || achievements_overlay_;
++#if defined(LSS_GAMEPAD_OVERLAY)
++  overlay = overlay || lss::QuickMenuOpen();
++#endif
++  input_capture_->overlay.store(overlay, std::memory_order_release);
+ }
+ 
+ void ReXApp::LaunchModule() {
 diff --git a/glue/rexglue-sdk-main/thirdparty/CMakeLists.txt b/glue/rexglue-sdk-main/thirdparty/CMakeLists.txt
 index 6c58b3d..76038d5 100644
 --- a/glue/rexglue-sdk-main/thirdparty/CMakeLists.txt

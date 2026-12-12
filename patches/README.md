@@ -5,3 +5,4 @@ Applied in order by scripts/build_upstream.ps1 (skipped when already applied). E
 - 0021: LSS_PIPELINE_TRACE env logs each D3D12 pipeline creation (src/graphics/d3d12/pipeline_cache.cpp).
 - 0022: LSS_FAST_MUL env drops the SM3 zero-multiply emulation in the DXBC translator (src/graphics/pipeline/shader/dxbc_translator_alu.cpp); off by default.
 - 0023: LSS_NO_CONTINUE env emits forward jumps without continue in if-chain mode (src/graphics/pipeline/shader/dxbc_translator.cpp).
+- 0024: GPU frame timer for the perf HUD in the D3D12 command processor (src/graphics/d3d12/command_processor.cpp; LSS_GPU_FRAME_TIMER, set by 0011 on rexgpu-xenos).

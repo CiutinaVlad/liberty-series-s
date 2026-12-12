@@ -1,11 +1,17 @@
 diff --git a/glue/rexglue-sdk-main/src/graphics/CMakeLists.txt b/glue/rexglue-sdk-main/src/graphics/CMakeLists.txt
-index fc224c1..f3d4775 100644
+index fc224c1..db20ce8 100644
 --- a/glue/rexglue-sdk-main/src/graphics/CMakeLists.txt
 +++ b/glue/rexglue-sdk-main/src/graphics/CMakeLists.txt
-@@ -146,6 +146,11 @@ add_library(rexgpu-xenos SHARED
+@@ -146,6 +146,17 @@ add_library(rexgpu-xenos SHARED
  )
  add_library(rex::gpu-xenos ALIAS rexgpu-xenos)
  rexgpu_configure_plugin(rexgpu-xenos gpu-xenos)
++# Liberty Series S: GPU frame timer for the perf HUD (exports LssGpuFrameMs).
++if(WIN32 AND REXGLUE_USE_D3D12 AND LSS_PLATFORM_DIR)
++    target_sources(rexgpu-xenos PRIVATE "${LSS_PLATFORM_DIR}/uwp/quick_menu/gpu_frame_timer.cpp")
++    target_include_directories(rexgpu-xenos PRIVATE "${LSS_PLATFORM_DIR}/uwp")
++    target_compile_definitions(rexgpu-xenos PRIVATE LSS_GPU_FRAME_TIMER=1)
++endif()
 +# Each /MT DLL has its own CRT: install the diagnostics handler here too.
 +if(WIN32 AND LSS_CRT_DIAGNOSTICS AND LSS_PLATFORM_DIR)
 +    target_sources(rexgpu-xenos PRIVATE "${LSS_PLATFORM_DIR}/common/crt_diagnostics.cpp")

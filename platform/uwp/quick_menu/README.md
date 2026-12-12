@@ -1,9 +1,15 @@
-# Series S quick menu + performance overlay (drop-in, not yet wired)
+# Series S quick menu + performance overlay
 
-Written in the cloud on 2026-12-12 against upstream LibertyRecomp `1922957d`
-(the pinned submodule), without the laptop branch. Not compiled yet.
+Written in the cloud on 2026-12-12, wired on the laptop branch for 0.2.38.0:
+- `platform/common/lss_gamepad_overlay.cpp` owns the menu and the HUD: View + Menu
+  (0.6 s) toggles the menu, F6 on PC (arrows / Enter / Backspace / S save / R default
+  while it is open). The game gets no controller input while the menu is open.
+- It saves to ReXApp's `config_path_`, the data root's `native.toml` that boot loads.
+  The boot code no longer overwrites a saved file (it used to, every start).
+- `gpu_frame_timer.cpp` is built into rexgpu-xenos.dll (patch 0011 CMake, hooks in
+  patch 0024) and exports `LssGpuFrameMs()` for the HUD.
 
-To wire on the laptop branch:
+Original wiring notes:
 1. Add `quick_menu.cpp` to the gta4-recomp UWP target.
 2. Where View+Menu currently opens `rex::ui::SettingsDialog`, open
    `QuickMenu` instead on Xbox (keep the full list on PC / behind a

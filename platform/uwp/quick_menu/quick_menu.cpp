@@ -50,8 +50,9 @@ bool SameNumber(const std::string& a, const std::string& b) {
 }
 }  // namespace
 
-QuickMenu::QuickMenu(rex::ui::ImGuiDrawer* drawer, std::filesystem::path save_path)
-    : ImGuiDialog(drawer), save_path_(std::move(save_path)) {
+QuickMenu::QuickMenu(rex::ui::ImGuiDrawer* drawer, std::filesystem::path save_path,
+                     std::function<void()> on_close)
+    : ImGuiDialog(drawer), save_path_(std::move(save_path)), on_close_(std::move(on_close)) {
   // Curated list. Values are what gets written to the cvar.
   items_ = {
       {"Performance overlay", "liberty_perf_hud", {"0", "1", "2"},
@@ -149,6 +150,9 @@ bool QuickMenu::Save() {
   std::filesystem::create_directories(save_path_.parent_path(), ec);
   std::ofstream f(save_path_, std::ios::trunc);
   if (!f) return false;
+  // The marker stops the UWP boot code (corewindow_main.cpp) from replacing this file
+  // with its defaults on the next start.
+  f << "# lss-xbox2: saved from the Liberty quick menu (keys are RexGlue cvars).\n";
   f << rex::cvar::SerializeToTOML();
   return bool(f);
 }
@@ -177,9 +181,9 @@ void QuickMenu::OnDraw(ImGuiIO& io) {
     restart_needed_ = true;
   }
   if (x) status_ = Save() ? "Saved to " + save_path_.string() : "SAVE FAILED: " + save_path_.string();
-  if (b) {
-    Close();
-    return;
+  if (b && !close_sent_) {
+    close_sent_ = true;
+    if (on_close_) on_close_();
   }
 
   // Centered panel sized for a TV at 10 feet.

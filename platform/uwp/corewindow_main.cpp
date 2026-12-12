@@ -41,15 +41,18 @@ namespace {
 // folder. App-container processes can only open folders whose ACL allows "ALL
 // APPLICATION PACKAGES" (LocalState and Xbox removable storage do).
 // The data root's native.toml wins over environment cvars. A copy made for the laptop
-// (AF off, ROV) is replaced once with Xbox defaults; a file carrying the marker line is
-// left alone so it can be tuned by hand.
+// (AF off, ROV) is replaced once with Xbox defaults; a file carrying the marker line, or
+// saved from the quick menu / F4 settings, is left alone.
 void WriteXboxConfig(const std::wstring& root) {
   const std::wstring path = root + L"\\native.toml";
   if (FILE* in = _wfopen(path.c_str(), L"rb")) {
     char buffer[4096] = {};
     std::fread(buffer, 1, sizeof(buffer) - 1, in);
     std::fclose(in);
-    if (std::strstr(buffer, "# lss-xbox2")) return;
+    // Also keep files saved from the menus: RexGlue's SaveConfig writes its own header and
+    // drops ours, and replacing them here threw away every saved setting on the next boot
+    // (why a resolution change never stuck).
+    if (std::strstr(buffer, "# lss-xbox2") || std::strstr(buffer, "# Auto-generated cvar")) return;
   }
   if (FILE* out = _wfopen(path.c_str(), L"wb")) {
     std::fputs(

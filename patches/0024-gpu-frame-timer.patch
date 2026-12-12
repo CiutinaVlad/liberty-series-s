@@ -1,0 +1,72 @@
+diff --git a/glue/rexglue-sdk-main/src/graphics/d3d12/command_processor.cpp b/glue/rexglue-sdk-main/src/graphics/d3d12/command_processor.cpp
+index efed1b7..2484297 100644
+--- a/glue/rexglue-sdk-main/src/graphics/d3d12/command_processor.cpp
++++ b/glue/rexglue-sdk-main/src/graphics/d3d12/command_processor.cpp
+@@ -47,6 +47,15 @@ REXCVAR_DEFINE_BOOL(d3d12_submit_on_primary_buffer_end, true, "GPU/D3D12",
+                     "Submit command list when PM4 primary buffer ends")
+     .lifecycle(rex::cvar::Lifecycle::kHotReload);
+ 
++#if defined(LSS_GPU_FRAME_TIMER)
++// Liberty Series S: GPU time per guest frame for the perf HUD (platform/uwp/quick_menu).
++#include "quick_menu/gpu_frame_timer.h"
++namespace {
++liberty::series_s::GpuFrameTimer g_lss_gpu_timer;
++bool g_lss_gpu_timer_begin_pending = false;
++}  // namespace
++#endif
++
+ namespace rex::graphics::d3d12 {
+ 
+ // Generated with `xb buildshaders`.
+@@ -897,6 +906,11 @@ bool D3D12CommandProcessor::SetupContext() {
+     REXGPU_ERROR("Failed to create the submission fence");
+     return false;
+   }
++#if defined(LSS_GPU_FRAME_TIMER)
++  if (!g_lss_gpu_timer.Init(device, direct_queue)) {
++    REXGPU_WARN("GPU frame timer unavailable (perf overlay shows GPU --)");
++  }
++#endif
+   if (FAILED(device->CreateFence(0, D3D12_FENCE_FLAG_NONE,
+                                  IID_PPV_ARGS(&queue_operations_since_submission_fence_)))) {
+     REXGPU_ERROR(
+@@ -1652,6 +1666,10 @@ bool D3D12CommandProcessor::SetupContext() {
+ 
+ void D3D12CommandProcessor::ShutdownContext() {
+   AwaitAllQueueOperationsCompletion();
++#if defined(LSS_GPU_FRAME_TIMER)
++  g_lss_gpu_timer.Shutdown();
++  g_lss_gpu_timer_begin_pending = false;
++#endif
+   InvalidateAllVertexBufferResidency();
+   ShutdownOcclusionQueryResources();
+ 
+@@ -3375,6 +3393,10 @@ bool D3D12CommandProcessor::BeginSubmission(bool is_guest_command) {
+ 
+   if (is_opening_frame) {
+     frame_open_ = true;
++#if defined(LSS_GPU_FRAME_TIMER)
++    g_lss_gpu_timer.Poll(submission_completed_);
++    g_lss_gpu_timer_begin_pending = true;
++#endif
+ 
+     // Reset bindings that depend on the data stored in the pools.
+     std::memset(current_float_constant_map_vertex_, 0, sizeof(current_float_constant_map_vertex_));
+@@ -3477,7 +3499,17 @@ bool D3D12CommandProcessor::EndSubmission(bool is_swap) {
+         command_allocator_writable_first_->command_allocator;
+     command_allocator->Reset();
+     command_list_->Reset(command_allocator, nullptr);
++#if defined(LSS_GPU_FRAME_TIMER)
++    if (g_lss_gpu_timer_begin_pending) {
++      g_lss_gpu_timer.Begin(command_list_);
++      g_lss_gpu_timer_begin_pending = false;
++    }
++#endif
+     deferred_command_list_.Execute(command_list_, command_list_1_);
++#if defined(LSS_GPU_FRAME_TIMER)
++    // submission_current_ is the value Signaled for this command list below.
++    if (is_closing_frame) g_lss_gpu_timer.End(command_list_, submission_current_);
++#endif
+     command_list_->Close();
+     ID3D12CommandList* execute_command_lists[] = {command_list_};
+     direct_queue->ExecuteCommandLists(1, execute_command_lists);

@@ -11,6 +11,7 @@
 // dev menu on View+Menu).
 #pragma once
 #include <filesystem>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -27,7 +28,10 @@ class QuickMenu : public rex::ui::ImGuiDialog {
  public:
   // save_path must be writable on Xbox: LocalState or the USB drive, never
   // the package install folder (read-only, saves there are silently lost).
-  QuickMenu(rex::ui::ImGuiDrawer* drawer, std::filesystem::path save_path);
+  // on_close runs when B is pressed; the owner must destroy the menu later (deferred),
+  // never from inside the callback (it runs during Draw).
+  QuickMenu(rex::ui::ImGuiDrawer* drawer, std::filesystem::path save_path,
+            std::function<void()> on_close);
 
   // Call once per frame before Draw() with the current (held) pad state.
   void SetPad(const QuickMenuPad& pad) { pad_ = pad; }
@@ -50,6 +54,8 @@ class QuickMenu : public rex::ui::ImGuiDialog {
   bool Save();
 
   std::filesystem::path save_path_;
+  std::function<void()> on_close_;
+  bool close_sent_ = false;
   std::vector<Item> items_;
   int selected_ = 0;
   QuickMenuPad pad_, prev_;

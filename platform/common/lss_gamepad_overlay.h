@@ -1,23 +1,38 @@
-// Liberty Series S: open RexGlue's settings overlay with a controller and drive its
-// ImGui navigation from the gamepad (Xbox has no keyboard; F4 still works on PC).
+// Liberty Series S: controller quick menu + performance overlay.
+// Xbox has no keyboard: holding View + Menu opens the quick menu (platform/uwp/quick_menu).
+// F4 still opens RexGlue's full settings list on PC; while that one is open the pad drives
+// its ImGui navigation.
 #pragma once
 
+#include <filesystem>
 #include <functional>
 
 struct ImGuiContext;
 
 namespace rex::ui {
+class ImGuiDrawer;
 class WindowedAppContext;
-}
+}  // namespace rex::ui
 
 namespace lss {
 
-// Starts a background poller (XInput, ~60 Hz). Holding View + Menu for 0.6 s calls
-// `toggle` on the UI thread. While `is_open()` is true, the D-pad / sticks / A / B
-// are forwarded to `imgui` as ImGui gamepad keys (A = activate, B = back/close).
-void StartGamepadOverlayToggle(rex::ui::WindowedAppContext& app_context,
-                               std::function<ImGuiContext*()> imgui,
-                               std::function<void()> toggle, std::function<bool()> is_open);
+struct GamepadOverlayHooks {
+  std::function<rex::ui::ImGuiDrawer*()> drawer;
+  // Full settings overlay (F4): open state, for ImGui gamepad navigation.
+  std::function<bool()> settings_open;
+  // Called on the UI thread whenever the quick menu opens or closes.
+  std::function<void()> state_changed;
+  // Same native.toml that boot loads (ReXApp::config_path_).
+  std::filesystem::path config_path;
+};
+
+// Starts a background poller (XInput, ~60 Hz) and creates the perf HUD if enabled.
+void StartGamepadOverlayToggle(rex::ui::WindowedAppContext& app_context, GamepadOverlayHooks hooks);
+// Destroys the quick menu and HUD: call while the ImGui drawer is still alive.
 void StopGamepadOverlayToggle();
+// UI thread: open / close the quick menu (View + Menu, or F6 on PC).
+void ToggleQuickMenu();
+// Any thread: true while the quick menu owns the controller (the game must not see it).
+bool QuickMenuOpen();
 
 }  // namespace lss
