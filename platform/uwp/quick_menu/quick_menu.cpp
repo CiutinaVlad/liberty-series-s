@@ -56,7 +56,7 @@ QuickMenu::QuickMenu(rex::ui::ImGuiDrawer* drawer, std::filesystem::path save_pa
   // Curated list. Values are what gets written to the cvar.
   items_ = {
       {"Performance overlay", "liberty_perf_hud", {"0", "1", "2"},
-       {"Off", "FPS", "FPS + CPU/GPU"}, "Top-left corner. Updates twice a second."},
+       {"Off", "FPS", "FPS + CPU/GPU"}, "Top-right corner. Updates twice a second."},
       {"Render resolution", "resolution_scale", {"1", "2"},
        {"720p (1x)", "1440p (2x)"},
        "Image sharpness only, independent of World detail. Restart to apply. 2x needs the memory fix first."},

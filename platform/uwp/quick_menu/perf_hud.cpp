@@ -6,7 +6,9 @@
 #include <imgui.h>
 
 #ifdef _WIN32
+#ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
+#endif
 #include <windows.h>
 #endif
 
@@ -108,7 +110,9 @@ void PerfHud::OnDraw(ImGuiIO& io) {
   if (mode <= 0) return;
 
   float scale = std::max(1.0f, io.DisplaySize.y / 720.0f);
-  ImGui::SetNextWindowPos(ImVec2(16 * scale, 16 * scale), ImGuiCond_Always);
+  // Top-right: GTA IV's help text sits top-left.
+  ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x - 16 * scale, 16 * scale), ImGuiCond_Always,
+                          ImVec2(1.0f, 0.0f));
   ImGui::SetNextWindowBgAlpha(0.55f);
   ImGui::Begin("##liberty_perf_hud", nullptr,
                ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |

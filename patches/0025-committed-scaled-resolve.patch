@@ -1,0 +1,337 @@
+diff --git a/glue/rexglue-sdk-main/include/rex/graphics/d3d12/texture_cache.h b/glue/rexglue-sdk-main/include/rex/graphics/d3d12/texture_cache.h
+index 4d845c7..78bec43 100644
+--- a/glue/rexglue-sdk-main/include/rex/graphics/d3d12/texture_cache.h
++++ b/glue/rexglue-sdk-main/include/rex/graphics/d3d12/texture_cache.h
+@@ -13,6 +13,8 @@
+ 
+ #include <array>
+ #include <functional>
++#include <deque>
++#include <map>
+ #include <memory>
+ #include <unordered_map>
+ #include <utility>
+@@ -148,6 +150,14 @@ class D3D12TextureCache final : public TextureCache {
+   size_t GetCurrentScaledResolveBufferIndexPublic() const {
+     return GetCurrentScaledResolveBufferIndex();
+   }
++  // Scaled address of the first byte of the current buffer (views and copies use
++  // range start minus this).
++  uint64_t GetCurrentScaledResolveBufferBaseScaled() const {
++    if (scaled_resolve_committed_) {
++      return scaled_resolve_current_region_ ? scaled_resolve_current_region_->start : 0;
++    }
++    return uint64_t(GetCurrentScaledResolveBufferIndex()) << 30;
++  }
+   void MarkCurrentScaledResolveRangeUAVWritesCommitNeeded() {
+     assert_true(IsDrawResolutionScaled());
+     GetCurrentScaledResolveBuffer().SetUAVBarrierPending();
+@@ -444,6 +454,10 @@ class D3D12TextureCache final : public TextureCache {
+     return scaled_resolve_1gb_buffer_indices_[scaled_resolve_current_range_start_scaled_ >> 30];
+   }
+   ScaledResolveVirtualBuffer& GetCurrentScaledResolveBuffer() {
++    if (scaled_resolve_committed_) {
++      assert_not_null(scaled_resolve_current_region_);
++      return *scaled_resolve_current_region_->buffer;
++    }
+     ScaledResolveVirtualBuffer* scaled_resolve_buffer =
+         scaled_resolve_2gb_buffers_[GetCurrentScaledResolveBufferIndex()].get();
+     assert_not_null(scaled_resolve_buffer);
+@@ -536,6 +550,28 @@ class D3D12TextureCache final : public TextureCache {
+                                                  kMaxDrawResolutionScaleAlongAxis +
+                                              ((uint32_t(1) << 30) - 1)) >>
+                                             30];
++  // Liberty Series S: committed (non-tiled) scaled resolve memory. The Xbox driver
++  // breaks on UpdateTileMappings for the reserved 2 GB buffer, so instead each
++  // touched part of the scaled address space lives in an ordinary committed buffer
++  // ("region", 16 MB granularity). A range touching several regions merges them into
++  // one new buffer (contents copied on the GPU), so every scaled byte has exactly one
++  // home and no aliasing is needed. Total size is capped; over the cap, resolves fail
++  // like an out-of-memory tiled commit would.
++  struct ScaledResolveRegion {
++    uint64_t start;
++    uint64_t end;
++    std::unique_ptr<ScaledResolveVirtualBuffer> buffer;
++  };
++  ScaledResolveRegion* CommitScaledResolveRegion(uint64_t start_scaled, uint64_t end_scaled);
++  void ReleaseRetiredScaledResolveBuffers();
++  bool scaled_resolve_committed_ = false;
++  uint64_t scaled_resolve_committed_limit_ = 0;
++  uint64_t scaled_resolve_committed_total_ = 0;
++  bool scaled_resolve_committed_limit_logged_ = false;
++  std::map<uint64_t, ScaledResolveRegion> scaled_resolve_regions_;
++  ScaledResolveRegion* scaled_resolve_current_region_ = nullptr;
++  std::deque<std::pair<uint64_t, Microsoft::WRL::ComPtr<ID3D12Resource>>>
++      scaled_resolve_retired_buffers_;
+   // Range used in the last successful MakeScaledResolveRangeCurrent call.
+   uint64_t scaled_resolve_current_range_start_scaled_;
+   uint64_t scaled_resolve_current_range_length_scaled_;
+diff --git a/glue/rexglue-sdk-main/src/graphics/d3d12/texture_cache.cpp b/glue/rexglue-sdk-main/src/graphics/d3d12/texture_cache.cpp
+index 2be0e8e..5cf7c96 100644
+--- a/glue/rexglue-sdk-main/src/graphics/d3d12/texture_cache.cpp
++++ b/glue/rexglue-sdk-main/src/graphics/d3d12/texture_cache.cpp
+@@ -18,6 +18,7 @@
+ #include <utility>
+ 
+ #include <rex/assert.h>
++#include <rex/cvar.h>
+ #include <rex/dbg.h>
+ #include <rex/graphics/d3d12/command_processor.h>
+ #include <rex/graphics/d3d12/shared_memory.h>
+@@ -32,6 +33,23 @@
+ #include <rex/ui/d3d12/d3d12_upload_buffer_pool.h>
+ #include <rex/ui/d3d12/d3d12_util.h>
+ 
++// Liberty Series S: see D3D12TextureCache::ScaledResolveRegion.
++#if defined(LSS_UWP)
++#define LSS_SCALED_RESOLVE_COMMITTED_DEFAULT true
++#else
++#define LSS_SCALED_RESOLVE_COMMITTED_DEFAULT false
++#endif
++REXCVAR_DEFINE_BOOL(d3d12_scaled_resolve_committed, LSS_SCALED_RESOLVE_COMMITTED_DEFAULT,
++                    "GPU/D3D12",
++                    "Resolution scaling memory in committed buffers instead of a tiled 2 GB "
++                    "buffer (Xbox: tiled mappings break the driver)")
++    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
++REXCVAR_DEFINE_INT32(d3d12_scaled_resolve_committed_limit_mb, 768, "GPU/D3D12",
++                     "Cap for committed resolution scaling memory (MB); resolves past it are "
++                     "dropped")
++    .range(64, 8192)
++    .lifecycle(rex::cvar::Lifecycle::kRequiresRestart);
++
+ namespace rex::graphics::d3d12 {
+ 
+ // Generated with `xb buildshaders`.
+@@ -378,6 +396,9 @@ D3D12TextureCache::~D3D12TextureCache() {
+   // ~D3D12Texture), destroy all textures.
+   DestroyAllTextures(true);
+ 
++  scaled_resolve_current_region_ = nullptr;
++  scaled_resolve_regions_.clear();
++  scaled_resolve_retired_buffers_.clear();
+   // First release the buffers to detach them from the heaps.
+   for (std::unique_ptr<ScaledResolveVirtualBuffer>& scaled_resolve_buffer_ptr :
+        scaled_resolve_2gb_buffers_) {
+@@ -391,6 +412,15 @@ bool D3D12TextureCache::Initialize() {
+   const ui::d3d12::D3D12Provider& provider = command_processor_.GetD3D12Provider();
+   ID3D12Device* device = provider.GetDevice();
+ 
++  scaled_resolve_committed_ = REXCVAR_GET(d3d12_scaled_resolve_committed);
++  scaled_resolve_committed_limit_ =
++      uint64_t(std::max(REXCVAR_GET(d3d12_scaled_resolve_committed_limit_mb), 64)) << 20;
++  if (IsDrawResolutionScaled() && scaled_resolve_committed_) {
++    REXGPU_INFO("D3D12TextureCache: resolution scale {}x{} with committed scaled resolve "
++                "memory (cap {} MB)",
++                draw_resolution_scale_x(), draw_resolution_scale_y(),
++                scaled_resolve_committed_limit_ >> 20);
++  }
+   if (IsDrawResolutionScaled()) {
+     // Buffers not used yet - no need aliasing barriers to change ownership of
+     // gigabytes between even and odd buffers.
+@@ -658,7 +688,12 @@ void D3D12TextureCache::BeginSubmission(uint64_t new_submission_index) {
+   TextureCache::BeginSubmission(new_submission_index);
+ 
+   // ExecuteCommandLists is a full UAV and aliasing barrier.
+-  if (IsDrawResolutionScaled()) {
++  if (IsDrawResolutionScaled() && scaled_resolve_committed_) {
++    for (auto& region : scaled_resolve_regions_) {
++      region.second.buffer->ClearUAVBarrierPending();
++    }
++    ReleaseRetiredScaledResolveBuffers();
++  } else if (IsDrawResolutionScaled()) {
+     size_t scaled_resolve_buffer_count = GetScaledResolveBufferCount();
+     for (size_t i = 0; i < scaled_resolve_buffer_count; ++i) {
+       ScaledResolveVirtualBuffer* scaled_resolve_buffer = scaled_resolve_2gb_buffers_[i].get();
+@@ -1084,6 +1119,10 @@ void D3D12TextureCache::WriteSampler(SamplerParameters parameters,
+ bool D3D12TextureCache::ClampDrawResolutionScaleToMaxSupported(
+     uint32_t& scale_x, uint32_t& scale_y, const ui::d3d12::D3D12Provider& provider) {
+   bool was_clamped;
++  if (REXCVAR_GET(d3d12_scaled_resolve_committed)) {
++    // No tiled resources or huge virtual buffers involved.
++    return true;
++  }
+   if (provider.GetTiledResourcesTier() < D3D12_TILED_RESOURCES_TIER_1) {
+     was_clamped = scale_x > 1 || scale_y > 1;
+     scale_x = 1;
+@@ -1133,6 +1172,10 @@ bool D3D12TextureCache::EnsureScaledResolveMemoryCommitted(uint32_t start_unscal
+        length_scaled_alignment_bits) &
+       ~length_scaled_alignment_bits;
+ 
++  if (scaled_resolve_committed_) {
++    return CommitScaledResolveRegion(first_scaled, last_scaled + 1) != nullptr;
++  }
++
+   const ui::d3d12::D3D12Provider& provider = command_processor_.GetD3D12Provider();
+   ID3D12Device* device = provider.GetDevice();
+ 
+@@ -1225,6 +1268,117 @@ bool D3D12TextureCache::EnsureScaledResolveMemoryCommitted(uint32_t start_unscal
+   return true;
+ }
+ 
++D3D12TextureCache::ScaledResolveRegion* D3D12TextureCache::CommitScaledResolveRegion(
++    uint64_t start_scaled, uint64_t end_scaled) {
++  constexpr uint64_t kGranularity = uint64_t(1) << kScaledResolveHeapSizeLog2;
++  const uint64_t address_space_size =
++      uint64_t(SharedMemory::kBufferSize) * (draw_resolution_scale_x() * draw_resolution_scale_y());
++  start_scaled &= ~(kGranularity - 1);
++  end_scaled = std::min((end_scaled + kGranularity - 1) & ~(kGranularity - 1), address_space_size);
++  if (start_scaled >= end_scaled) {
++    return nullptr;
++  }
++
++  // Regions overlapping [start, end).
++  auto first = scaled_resolve_regions_.upper_bound(start_scaled);
++  if (first != scaled_resolve_regions_.begin()) {
++    auto previous = std::prev(first);
++    if (previous->second.end > start_scaled) {
++      first = previous;
++    }
++  }
++  auto last = first;
++  uint64_t new_start = start_scaled, new_end = end_scaled, overlapped_size = 0;
++  size_t overlapped_count = 0;
++  for (; last != scaled_resolve_regions_.end() && last->first < end_scaled; ++last) {
++    new_start = std::min(new_start, last->second.start);
++    new_end = std::max(new_end, last->second.end);
++    overlapped_size += last->second.end - last->second.start;
++    ++overlapped_count;
++  }
++  if (overlapped_count == 1 && first->second.start <= start_scaled &&
++      first->second.end >= end_scaled) {
++    return &first->second;
++  }
++
++  const uint64_t new_total =
++      scaled_resolve_committed_total_ - overlapped_size + (new_end - new_start);
++  if (new_total > scaled_resolve_committed_limit_) {
++    if (!scaled_resolve_committed_limit_logged_) {
++      scaled_resolve_committed_limit_logged_ = true;
++      REXGPU_WARN("D3D12TextureCache: scaled resolve memory would reach {} MB, over the {} MB "
++                  "cap; dropping resolves that need more",
++                  new_total >> 20, scaled_resolve_committed_limit_ >> 20);
++    }
++    return nullptr;
++  }
++
++  const ui::d3d12::D3D12Provider& provider = command_processor_.GetD3D12Provider();
++  D3D12_RESOURCE_DESC desc;
++  ui::d3d12::util::FillBufferResourceDesc(desc, new_end - new_start,
++                                          D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
++  const D3D12_RESOURCE_STATES initial_state =
++      overlapped_count ? D3D12_RESOURCE_STATE_COPY_DEST : D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
++  ID3D12Resource* resource = nullptr;
++  if (FAILED(provider.GetDevice()->CreateCommittedResource(
++          &ui::d3d12::util::kHeapPropertiesDefault, provider.GetHeapFlagCreateNotZeroed(), &desc,
++          initial_state, nullptr, IID_PPV_ARGS(&resource)))) {
++    REXGPU_ERROR("D3D12TextureCache: failed to create a {} MB scaled resolve buffer",
++                 (new_end - new_start) >> 20);
++    return nullptr;
++  }
++  auto buffer = std::make_unique<ScaledResolveVirtualBuffer>(resource, initial_state);
++  resource->Release();
++
++  if (overlapped_count) {
++    // Move the old contents into the new buffer, then retire the old buffers once the
++    // GPU is done with this submission.
++    for (auto it = first; it != last; ++it) {
++      ScaledResolveVirtualBuffer& old_buffer = *it->second.buffer;
++      command_processor_.PushTransitionBarrier(
++          old_buffer.resource(), old_buffer.SetResourceState(D3D12_RESOURCE_STATE_COPY_SOURCE),
++          D3D12_RESOURCE_STATE_COPY_SOURCE);
++    }
++    command_processor_.SubmitBarriers();
++    DeferredCommandList& command_list = command_processor_.GetDeferredCommandList();
++    const uint64_t submission = command_processor_.GetCurrentSubmission();
++    for (auto it = first; it != last; ++it) {
++      ScaledResolveRegion& old_region = it->second;
++      command_list.D3DCopyBufferRegion(buffer->resource(), old_region.start - new_start,
++                                       old_region.buffer->resource(), 0,
++                                       old_region.end - old_region.start);
++      scaled_resolve_retired_buffers_.emplace_back(submission, old_region.buffer->resource());
++    }
++  }
++  if (scaled_resolve_current_region_) {
++    for (auto it = first; it != last; ++it) {
++      if (scaled_resolve_current_region_ == &it->second) {
++        scaled_resolve_current_region_ = nullptr;
++      }
++    }
++  }
++  scaled_resolve_regions_.erase(first, last);
++  ScaledResolveRegion& region = scaled_resolve_regions_[new_start];
++  region.start = new_start;
++  region.end = new_end;
++  region.buffer = std::move(buffer);
++  scaled_resolve_committed_total_ = new_total;
++  REXGPU_INFO("D3D12TextureCache: scaled resolve region {:X}-{:X} ({} MB, merged {}), total {} MB "
++              "in {} regions",
++              new_start, new_end, (new_end - new_start) >> 20, overlapped_count,
++              new_total >> 20, scaled_resolve_regions_.size());
++  COUNT_profile_set("gpu/texture_cache/scaled_resolve_buffer_used_mb", new_total >> 20);
++  return &region;
++}
++
++void D3D12TextureCache::ReleaseRetiredScaledResolveBuffers() {
++  const uint64_t completed = command_processor_.GetCompletedSubmission();
++  while (!scaled_resolve_retired_buffers_.empty() &&
++         scaled_resolve_retired_buffers_.front().first <= completed) {
++    scaled_resolve_retired_buffers_.pop_front();
++  }
++}
++
+ bool D3D12TextureCache::MakeScaledResolveRangeCurrent(uint32_t start_unscaled,
+                                                       uint32_t length_unscaled,
+                                                       uint32_t length_scaled_alignment_log2) {
+@@ -1245,6 +1399,17 @@ bool D3D12TextureCache::MakeScaledResolveRangeCurrent(uint32_t start_unscaled,
+       ~length_scaled_alignment_bits;
+   uint64_t last_scaled = start_scaled + (length_scaled - 1);
+ 
++  if (scaled_resolve_committed_) {
++    ScaledResolveRegion* region = CommitScaledResolveRegion(start_scaled, last_scaled + 1);
++    if (!region) {
++      return false;
++    }
++    scaled_resolve_current_region_ = region;
++    scaled_resolve_current_range_start_scaled_ = start_scaled;
++    scaled_resolve_current_range_length_scaled_ = length_scaled;
++    return true;
++  }
++
+   // Get one or two buffers that can hold the whole range.
+   std::array<size_t, 2> possible_buffer_indices_first =
+       GetPossibleScaledResolveBufferIndices(start_scaled);
+@@ -1340,28 +1505,26 @@ void D3D12TextureCache::TransitionCurrentScaledResolveRange(D3D12_RESOURCE_STATE
+ void D3D12TextureCache::CreateCurrentScaledResolveRangeUintPow2SRV(
+     D3D12_CPU_DESCRIPTOR_HANDLE handle, uint32_t element_size_bytes_pow2) {
+   assert_true(IsDrawResolutionScaled());
+-  size_t buffer_index = GetCurrentScaledResolveBufferIndex();
+-  const ScaledResolveVirtualBuffer* buffer = scaled_resolve_2gb_buffers_[buffer_index].get();
+-  assert_not_null(buffer);
++  const ScaledResolveVirtualBuffer* buffer = &GetCurrentScaledResolveBuffer();
++  const uint64_t buffer_base = GetCurrentScaledResolveBufferBaseScaled();
+   ui::d3d12::util::CreateBufferTypedSRV(
+       command_processor_.GetD3D12Provider().GetDevice(), handle, buffer->resource(),
+       ui::d3d12::util::GetUintPow2DXGIFormat(element_size_bytes_pow2),
+       uint32_t(scaled_resolve_current_range_length_scaled_ >> element_size_bytes_pow2),
+-      (scaled_resolve_current_range_start_scaled_ - (uint64_t(buffer_index) << 30)) >>
++      (scaled_resolve_current_range_start_scaled_ - buffer_base) >>
+           element_size_bytes_pow2);
+ }
+ 
+ void D3D12TextureCache::CreateCurrentScaledResolveRangeUintPow2UAV(
+     D3D12_CPU_DESCRIPTOR_HANDLE handle, uint32_t element_size_bytes_pow2) {
+   assert_true(IsDrawResolutionScaled());
+-  size_t buffer_index = GetCurrentScaledResolveBufferIndex();
+-  const ScaledResolveVirtualBuffer* buffer = scaled_resolve_2gb_buffers_[buffer_index].get();
+-  assert_not_null(buffer);
++  const ScaledResolveVirtualBuffer* buffer = &GetCurrentScaledResolveBuffer();
++  const uint64_t buffer_base = GetCurrentScaledResolveBufferBaseScaled();
+   ui::d3d12::util::CreateBufferTypedUAV(
+       command_processor_.GetD3D12Provider().GetDevice(), handle, buffer->resource(),
+       ui::d3d12::util::GetUintPow2DXGIFormat(element_size_bytes_pow2),
+       uint32_t(scaled_resolve_current_range_length_scaled_ >> element_size_bytes_pow2),
+-      (scaled_resolve_current_range_start_scaled_ - (uint64_t(buffer_index) << 30)) >>
++      (scaled_resolve_current_range_start_scaled_ - buffer_base) >>
+           element_size_bytes_pow2);
+ }
+ 
