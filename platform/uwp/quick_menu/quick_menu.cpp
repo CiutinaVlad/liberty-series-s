@@ -59,7 +59,7 @@ QuickMenu::QuickMenu(rex::ui::ImGuiDrawer* drawer, std::filesystem::path save_pa
        {"Off", "FPS", "FPS + CPU/GPU"}, "Top-right corner. Updates twice a second."},
       {"Render resolution", "resolution_scale", {"1", "2"},
        {"720p (1x)", "1440p (2x)"},
-       "Image sharpness only, independent of World detail. Restart to apply. 2x needs the memory fix first."},
+       "Image sharpness only, independent of World detail. Restart to apply. 2x is new in 0.2.39: try it."},
       {"Upscaler", "present_effect", {"bilinear", "cas", "fsr"},
        {"Off", "CAS sharpen", "FSR 1"}, "Upscale to the TV output."},
       {"World detail", kWorldCvar, {"360", "balanced", "enhanced"},

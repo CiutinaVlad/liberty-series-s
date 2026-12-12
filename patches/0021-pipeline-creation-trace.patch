@@ -1,5 +1,5 @@
 diff --git a/glue/rexglue-sdk-main/src/graphics/d3d12/pipeline_cache.cpp b/glue/rexglue-sdk-main/src/graphics/d3d12/pipeline_cache.cpp
-index 8e6b854..df941da 100644
+index 8e6b854..d8843a2 100644
 --- a/glue/rexglue-sdk-main/src/graphics/d3d12/pipeline_cache.cpp
 +++ b/glue/rexglue-sdk-main/src/graphics/d3d12/pipeline_cache.cpp
 @@ -11,6 +11,8 @@
@@ -20,8 +20,12 @@ index 8e6b854..df941da 100644
  #include <set>
  #include <utility>
  #include <vector>
-@@ -64,6 +68,87 @@ REXCVAR_DEFINE_BOOL(d3d12_tessellation_wireframe, false, "GPU/D3D12",
+@@ -62,8 +66,91 @@ REXCVAR_DEFINE_INT32(d3d12_pipeline_creation_threads, -1, "GPU/D3D12",
+ REXCVAR_DEFINE_BOOL(d3d12_tessellation_wireframe, false, "GPU/D3D12",
+                     "Render tessellation as wireframe");
  
++REXCVAR_DECLARE(bool, lss_thread_priorities);
++
  namespace rex::graphics::d3d12 {
  
 +// Liberty Series S: persistent D3D12 pipeline library (LSS_PSO_LIBRARY = file path).
@@ -108,7 +112,31 @@ index 8e6b854..df941da 100644
  // Generated with `xb buildshaders`.
  namespace shaders {
  #include "../shaders/bytecode/d3d12_5_1/adaptive_quad_hs.h"
-@@ -3029,7 +3114,107 @@ ID3D12PipelineState* PipelineCache::CreateD3D12Pipeline(
+@@ -162,6 +249,7 @@ bool PipelineCache::Initialize() {
+           rex::thread::Thread::Create({}, [this, i]() { CreationThread(i); });
+       assert_not_null(creation_thread);
+       creation_thread->set_name("D3D12 Pipelines");
++      if (REXCVAR_GET(lss_thread_priorities)) creation_thread->set_priority(rex::thread::ThreadPriority::kBelowNormal);
+       creation_threads_.push_back(std::move(creation_thread));
+     }
+   }
+@@ -480,6 +568,7 @@ void PipelineCache::InitializeShaderStorage(const std::filesystem::path& cache_r
+         auto thread = rex::thread::Thread::Create({}, shader_translation_thread_function);
+         assert_not_null(thread);
+         thread->set_name("Shader Translation");
++      if (REXCVAR_GET(lss_thread_priorities)) thread->set_priority(rex::thread::ThreadPriority::kBelowNormal);
+         shader_translation_threads.push_back(std::move(thread));
+       }
+       // Request ucode information gathering and translation of all the needed
+@@ -538,6 +627,7 @@ void PipelineCache::InitializeShaderStorage(const std::filesystem::path& cache_r
+           {}, [this, creation_thread_index]() { CreationThread(creation_thread_index); });
+       assert_not_null(creation_thread);
+       creation_thread->set_name("D3D12 Pipelines");
++      if (REXCVAR_GET(lss_thread_priorities)) creation_thread->set_priority(rex::thread::ThreadPriority::kBelowNormal);
+       creation_threads_.push_back(std::move(creation_thread));
+     }
+ 
+@@ -3029,7 +3119,107 @@ ID3D12PipelineState* PipelineCache::CreateD3D12Pipeline(
    // Create the D3D12 pipeline state object.
    ID3D12Device* device = command_processor_.GetD3D12Provider().GetDevice();
    ID3D12PipelineState* state;
