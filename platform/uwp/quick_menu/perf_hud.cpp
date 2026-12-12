@@ -14,7 +14,7 @@
 #include <windows.h>
 #endif
 
-REXCVAR_DEFINE_INT32(liberty_perf_hud, 0, "Liberty/Debug",
+REXCVAR_DEFINE_INT32(liberty_perf_hud, 2, "Liberty/Debug",
                      "Performance overlay: 0 off, 1 FPS only, 2 FPS + CPU/GPU + graph")
     .range(0, 2)
     .lifecycle(rex::cvar::Lifecycle::kHotReload);
