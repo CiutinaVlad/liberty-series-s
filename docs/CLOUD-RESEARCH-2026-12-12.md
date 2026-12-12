@@ -48,8 +48,10 @@ Middle ground later: 1.5x (1080p) needs fractional scaling (big job).
 draw distance **3x**, shadow distance **2x**, point-shadow cache 4096x4096,
 reflections **1080p**, traffic and pedestrians **1.25x**. Unless native.toml
 overrides them, Series S is rendering a much heavier game than the 360 did.
-The quick menu now has a "Graphics preset" (Xbox 360 original / Balanced /
-Enhanced) plus each of these on its own. Test "Xbox 360 original" first.
+The quick menu keeps resolution and world detail separate: "Render
+resolution" (720p / 1440p) + "Upscaler", and "World detail" (Xbox 360
+original / Balanced / Enhanced PC), plus each world setting on its own. So
+1440p + 360 world is just two picks. Test "Xbox 360 original" first.
 Also `gta4_frame_limit` (30/40/60/unlocked): a steady 30 or 40 feels better
 than swinging 40-50.
 

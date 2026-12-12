@@ -14,35 +14,33 @@ using rex::cvar::Lifecycle;
 
 namespace {
 // Pseudo-cvars handled here, not in the registry.
-constexpr const char* kPresetCvar = "@preset";
 constexpr const char* kDensityCvar = "@density";
+constexpr const char* kWorldCvar = "@world";
 constexpr const char* kDensityCvars[] = {"gta4_traffic_density_scale", "gta4_parked_car_density_scale",
                                          "gta4_ped_density_scale",
                                          "gta4_scenario_ped_density_scale"};
-struct Preset {
-  const char* name;
-  std::vector<std::pair<const char*, const char*>> values;
-};
-const Preset kPresets[] = {
-    {"console",
-     {{"gta4_draw_distance_scale", "1.0"}, {"gta4_shadow_distance_scale", "1.0"},
-      {"gta4_shadow_map_base_size", "256"}, {"gta4_reflection_resolution", "original"},
-      {"gta4_force_highest_lod", "false"}, {"gta4_traffic_density_scale", "1.0"},
-      {"gta4_parked_car_density_scale", "1.0"}, {"gta4_ped_density_scale", "1.0"},
-      {"gta4_scenario_ped_density_scale", "1.0"}}},
-    {"balanced",
-     {{"gta4_draw_distance_scale", "1.5"}, {"gta4_shadow_distance_scale", "1.0"},
-      {"gta4_shadow_map_base_size", "512"}, {"gta4_reflection_resolution", "original"},
-      {"gta4_force_highest_lod", "false"}, {"gta4_traffic_density_scale", "1.0"},
-      {"gta4_parked_car_density_scale", "1.0"}, {"gta4_ped_density_scale", "1.0"},
-      {"gta4_scenario_ped_density_scale", "1.0"}}},
-    {"enhanced",
-     {{"gta4_draw_distance_scale", "3.0"}, {"gta4_shadow_distance_scale", "2.0"},
-      {"gta4_shadow_map_base_size", "512"}, {"gta4_reflection_resolution", "1080p"},
-      {"gta4_force_highest_lod", "false"}, {"gta4_traffic_density_scale", "1.25"},
-      {"gta4_parked_car_density_scale", "1.25"}, {"gta4_ped_density_scale", "1.25"},
-      {"gta4_scenario_ped_density_scale", "1.25"}}},
-};
+using Values = std::vector<std::pair<const char*, const char*>>;
+
+// World detail levels (what the game simulates and draws).
+const Values kWorld360 = {
+    {"gta4_draw_distance_scale", "1.0"},      {"gta4_shadow_distance_scale", "1.0"},
+    {"gta4_shadow_map_base_size", "256"},     {"gta4_reflection_resolution", "original"},
+    {"gta4_force_highest_lod", "false"},      {"gta4_traffic_density_scale", "1.0"},
+    {"gta4_parked_car_density_scale", "1.0"}, {"gta4_ped_density_scale", "1.0"},
+    {"gta4_scenario_ped_density_scale", "1.0"}};
+const Values kWorldBalanced = {
+    {"gta4_draw_distance_scale", "1.5"},      {"gta4_shadow_distance_scale", "1.0"},
+    {"gta4_shadow_map_base_size", "512"},     {"gta4_reflection_resolution", "original"},
+    {"gta4_force_highest_lod", "false"},      {"gta4_traffic_density_scale", "1.0"},
+    {"gta4_parked_car_density_scale", "1.0"}, {"gta4_ped_density_scale", "1.0"},
+    {"gta4_scenario_ped_density_scale", "1.0"}};
+const Values kWorldEnhanced = {
+    {"gta4_draw_distance_scale", "3.0"},       {"gta4_shadow_distance_scale", "2.0"},
+    {"gta4_shadow_map_base_size", "512"},      {"gta4_reflection_resolution", "1080p"},
+    {"gta4_force_highest_lod", "false"},       {"gta4_traffic_density_scale", "1.25"},
+    {"gta4_parked_car_density_scale", "1.25"}, {"gta4_ped_density_scale", "1.25"},
+    {"gta4_scenario_ped_density_scale", "1.25"}};
+
 bool SameNumber(const std::string& a, const std::string& b) {
   try {
     return std::stod(a) == std::stod(b);
@@ -58,9 +56,14 @@ QuickMenu::QuickMenu(rex::ui::ImGuiDrawer* drawer, std::filesystem::path save_pa
   items_ = {
       {"Performance overlay", "liberty_perf_hud", {"0", "1", "2"},
        {"Off", "FPS", "FPS + CPU/GPU"}, "Top-left corner. Updates twice a second."},
-      {"Graphics preset", kPresetCvar, {"console", "balanced", "enhanced"},
-       {"Xbox 360 original", "Balanced", "Enhanced (PC defaults)"},
-       "Sets draw distance, shadows, reflections, crowds at once. Restart to apply."},
+      {"Render resolution", "resolution_scale", {"1", "2"},
+       {"720p (1x)", "1440p (2x)"},
+       "Image sharpness only, independent of World detail. Restart to apply. 2x needs the memory fix first."},
+      {"Upscaler", "present_effect", {"bilinear", "cas", "fsr"},
+       {"Off", "CAS sharpen", "FSR 1"}, "Upscale to the TV output."},
+      {"World detail", kWorldCvar, {"360", "balanced", "enhanced"},
+       {"Xbox 360 original", "Balanced", "Enhanced (PC)"},
+       "How much of the city is simulated and drawn, independent of resolution. Restart to apply."},
       {"FPS cap", "gta4_frame_limit", {"30", "40", "60", "0"},
        {"30", "40", "60", "Unlocked"}, "30 or 40 is smoother than a 40-50 swing."},
       {"Draw distance", "gta4_draw_distance_scale", {"1.000000", "1.500000", "2.000000", "3.000000"},
@@ -71,11 +74,6 @@ QuickMenu::QuickMenu(rex::ui::ImGuiDrawer* drawer, std::filesystem::path save_pa
        {"Original", "1080p", "Full"}, "Water/mirror/car reflections. Restart to apply."},
       {"Traffic + pedestrians", kDensityCvar, {"1.000000", "1.250000"},
        {"1x (360)", "1.25x"}, "CPU cost. Restart to apply."},
-      {"Render resolution", "resolution_scale", {"1", "2"},
-       {"720p (1x)", "1440p (2x)"},
-       "Internal render size. 2x needs the scaled-resolve memory fix first."},
-      {"Upscaler", "present_effect", {"bilinear", "cas", "fsr"},
-       {"Off", "CAS sharpen", "FSR 1"}, "Upscale to the TV output."},
       {"Texture filtering", "anisotropic_override", {"-1", "0", "2", "3", "4", "5"},
        {"Game default", "Off", "2x", "4x", "8x", "16x"}, "Anisotropic filtering."},
       {"V-Sync", "vsync", {"true", "false"}, {"On", "Off"},
@@ -89,7 +87,7 @@ QuickMenu::QuickMenu(rex::ui::ImGuiDrawer* drawer, std::filesystem::path save_pa
   };
   // Drop settings this build doesn't have.
   std::erase_if(items_, [](const Item& i) {
-    if (i.cvar == kPresetCvar) return !rex::cvar::GetFlagInfo("gta4_draw_distance_scale");
+    if (i.cvar == kWorldCvar) return !rex::cvar::GetFlagInfo("gta4_draw_distance_scale");
     if (i.cvar == kDensityCvar) return !rex::cvar::GetFlagInfo("gta4_ped_density_scale");
     return !rex::cvar::GetFlagInfo(i.cvar);
   });
@@ -101,14 +99,23 @@ bool QuickMenu::Pressed(bool now, bool& prev) {
   return fired;
 }
 
+namespace {
+bool Matches(const Values& values) {
+  for (auto& [name, value] : values)
+    if (rex::cvar::GetFlagInfo(name) && !SameNumber(rex::cvar::GetFlagByName(name), value))
+      return false;
+  return true;
+}
+const Values* WorldLevel(size_t i) {
+  static const Values* levels[] = {&kWorld360, &kWorldBalanced, &kWorldEnhanced};
+  return i < std::size(levels) ? levels[i] : nullptr;
+}
+}  // namespace
+
 int QuickMenu::CurrentIndex(const Item& item) const {
-  if (item.cvar == kPresetCvar) {
-    for (size_t p = 0; p < std::size(kPresets); ++p) {
-      bool match = true;
-      for (auto& [name, value] : kPresets[p].values)
-        match &= SameNumber(rex::cvar::GetFlagByName(name), value);
-      if (match) return int(p);
-    }
+  if (item.cvar == kWorldCvar) {
+    for (size_t i = 0; WorldLevel(i); ++i)
+      if (Matches(*WorldLevel(i))) return int(i);
     return -1;
   }
   const char* cvar = item.cvar == kDensityCvar ? "gta4_ped_density_scale" : item.cvar;
@@ -127,8 +134,8 @@ void QuickMenu::Step(const Item& item, int delta) {
     const auto* info = rex::cvar::GetFlagInfo(name);
     if (info->lifecycle != Lifecycle::kHotReload) restart_needed_ = true;
   };
-  if (item.cvar == kPresetCvar) {
-    for (auto& [name, value] : kPresets[next].values) set(name, value);
+  if (item.cvar == kWorldCvar) {
+    for (auto& [name, value] : *WorldLevel(next)) set(name, value);
   } else if (item.cvar == kDensityCvar) {
     for (const char* name : kDensityCvars) set(name, item.values[next]);
   } else {
@@ -191,7 +198,7 @@ void QuickMenu::OnDraw(ImGuiIO& io) {
   for (int i = 0; i < n; ++i) {
     const Item& it = items_[i];
     int cur = CurrentIndex(it);
-    const char* value = cur >= 0 ? it.names[cur] : "(custom)";
+    const char* value = cur >= 0 ? it.names[cur] : "Custom";
     bool sel = i == selected_;
     if (sel) {
       ImVec2 p = ImGui::GetCursorScreenPos();
