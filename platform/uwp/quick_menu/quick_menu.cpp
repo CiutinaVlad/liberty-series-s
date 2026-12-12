@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <fstream>
+#include <iterator>
+#include <utility>
 
 #include <imgui.h>
 #include <rex/cvar.h>
@@ -10,10 +12,65 @@ namespace liberty::series_s {
 
 using rex::cvar::Lifecycle;
 
+namespace {
+// Pseudo-cvars handled here, not in the registry.
+constexpr const char* kPresetCvar = "@preset";
+constexpr const char* kDensityCvar = "@density";
+constexpr const char* kDensityCvars[] = {"gta4_traffic_density_scale", "gta4_parked_car_density_scale",
+                                         "gta4_ped_density_scale",
+                                         "gta4_scenario_ped_density_scale"};
+struct Preset {
+  const char* name;
+  std::vector<std::pair<const char*, const char*>> values;
+};
+const Preset kPresets[] = {
+    {"console",
+     {{"gta4_draw_distance_scale", "1.0"}, {"gta4_shadow_distance_scale", "1.0"},
+      {"gta4_shadow_map_base_size", "256"}, {"gta4_reflection_resolution", "original"},
+      {"gta4_force_highest_lod", "false"}, {"gta4_traffic_density_scale", "1.0"},
+      {"gta4_parked_car_density_scale", "1.0"}, {"gta4_ped_density_scale", "1.0"},
+      {"gta4_scenario_ped_density_scale", "1.0"}}},
+    {"balanced",
+     {{"gta4_draw_distance_scale", "1.5"}, {"gta4_shadow_distance_scale", "1.0"},
+      {"gta4_shadow_map_base_size", "512"}, {"gta4_reflection_resolution", "original"},
+      {"gta4_force_highest_lod", "false"}, {"gta4_traffic_density_scale", "1.0"},
+      {"gta4_parked_car_density_scale", "1.0"}, {"gta4_ped_density_scale", "1.0"},
+      {"gta4_scenario_ped_density_scale", "1.0"}}},
+    {"enhanced",
+     {{"gta4_draw_distance_scale", "3.0"}, {"gta4_shadow_distance_scale", "2.0"},
+      {"gta4_shadow_map_base_size", "512"}, {"gta4_reflection_resolution", "1080p"},
+      {"gta4_force_highest_lod", "false"}, {"gta4_traffic_density_scale", "1.25"},
+      {"gta4_parked_car_density_scale", "1.25"}, {"gta4_ped_density_scale", "1.25"},
+      {"gta4_scenario_ped_density_scale", "1.25"}}},
+};
+bool SameNumber(const std::string& a, const std::string& b) {
+  try {
+    return std::stod(a) == std::stod(b);
+  } catch (...) {
+    return a == b;
+  }
+}
+}  // namespace
+
 QuickMenu::QuickMenu(rex::ui::ImGuiDrawer* drawer, std::filesystem::path save_path)
     : ImGuiDialog(drawer), save_path_(std::move(save_path)) {
   // Curated list. Values are what gets written to the cvar.
   items_ = {
+      {"Performance overlay", "liberty_perf_hud", {"0", "1", "2"},
+       {"Off", "FPS", "FPS + CPU/GPU"}, "Top-left corner. Updates twice a second."},
+      {"Graphics preset", kPresetCvar, {"console", "balanced", "enhanced"},
+       {"Xbox 360 original", "Balanced", "Enhanced (PC defaults)"},
+       "Sets draw distance, shadows, reflections, crowds at once. Restart to apply."},
+      {"FPS cap", "gta4_frame_limit", {"30", "40", "60", "0"},
+       {"30", "40", "60", "Unlocked"}, "30 or 40 is smoother than a 40-50 swing."},
+      {"Draw distance", "gta4_draw_distance_scale", {"1.000000", "1.500000", "2.000000", "3.000000"},
+       {"1x (360)", "1.5x", "2x", "3x"}, "Big GPU+CPU cost. Upstream default is 3x."},
+      {"Shadow distance", "gta4_shadow_distance_scale", {"1.000000", "1.500000", "2.000000"},
+       {"1x (360)", "1.5x", "2x"}, "Restart to apply."},
+      {"Reflections", "gta4_reflection_resolution", {"original", "1080p", "full"},
+       {"Original", "1080p", "Full"}, "Water/mirror/car reflections. Restart to apply."},
+      {"Traffic + pedestrians", kDensityCvar, {"1.000000", "1.250000"},
+       {"1x (360)", "1.25x"}, "CPU cost. Restart to apply."},
       {"Render resolution", "resolution_scale", {"1", "2"},
        {"720p (1x)", "1440p (2x)"},
        "Internal render size. 2x needs the scaled-resolve memory fix first."},
@@ -31,7 +88,11 @@ QuickMenu::QuickMenu(rex::ui::ImGuiDrawer* drawer, std::filesystem::path save_pa
        {"On", "Off"}, "Off can save GPU time; may cause lens flare glitches."},
   };
   // Drop settings this build doesn't have.
-  std::erase_if(items_, [](const Item& i) { return !rex::cvar::GetFlagInfo(i.cvar); });
+  std::erase_if(items_, [](const Item& i) {
+    if (i.cvar == kPresetCvar) return !rex::cvar::GetFlagInfo("gta4_draw_distance_scale");
+    if (i.cvar == kDensityCvar) return !rex::cvar::GetFlagInfo("gta4_ped_density_scale");
+    return !rex::cvar::GetFlagInfo(i.cvar);
+  });
 }
 
 bool QuickMenu::Pressed(bool now, bool& prev) {
@@ -41,9 +102,19 @@ bool QuickMenu::Pressed(bool now, bool& prev) {
 }
 
 int QuickMenu::CurrentIndex(const Item& item) const {
-  std::string v = rex::cvar::GetFlagByName(item.cvar);
+  if (item.cvar == kPresetCvar) {
+    for (size_t p = 0; p < std::size(kPresets); ++p) {
+      bool match = true;
+      for (auto& [name, value] : kPresets[p].values)
+        match &= SameNumber(rex::cvar::GetFlagByName(name), value);
+      if (match) return int(p);
+    }
+    return -1;
+  }
+  const char* cvar = item.cvar == kDensityCvar ? "gta4_ped_density_scale" : item.cvar;
+  std::string v = rex::cvar::GetFlagByName(cvar);
   for (size_t i = 0; i < item.values.size(); ++i)
-    if (item.values[i] == v) return int(i);
+    if (SameNumber(item.values[i], v)) return int(i);
   return -1;  // custom value from the toml
 }
 
@@ -51,11 +122,19 @@ void QuickMenu::Step(const Item& item, int delta) {
   int n = int(item.values.size());
   int cur = CurrentIndex(item);
   int next = cur < 0 ? 0 : ((cur + delta) % n + n) % n;
-  if (rex::cvar::SetFlagByName(item.cvar, item.values[next])) {
-    const auto* info = rex::cvar::GetFlagInfo(item.cvar);
-    if (info && info->lifecycle != Lifecycle::kHotReload) restart_needed_ = true;
-    status_.clear();
+  auto set = [&](const char* name, const std::string& value) {
+    if (!rex::cvar::GetFlagInfo(name) || !rex::cvar::SetFlagByName(name, value)) return;
+    const auto* info = rex::cvar::GetFlagInfo(name);
+    if (info->lifecycle != Lifecycle::kHotReload) restart_needed_ = true;
+  };
+  if (item.cvar == kPresetCvar) {
+    for (auto& [name, value] : kPresets[next].values) set(name, value);
+  } else if (item.cvar == kDensityCvar) {
+    for (const char* name : kDensityCvars) set(name, item.values[next]);
+  } else {
+    set(item.cvar, item.values[next]);
   }
+  status_.clear();
 }
 
 bool QuickMenu::Save() {
@@ -86,7 +165,7 @@ void QuickMenu::OnDraw(ImGuiIO& io) {
   if (down) selected_ = (selected_ + 1) % n;
   if (left) Step(items_[selected_], -1);
   if (right || a) Step(items_[selected_], +1);
-  if (y) {
+  if (y && rex::cvar::GetFlagInfo(items_[selected_].cvar)) {
     rex::cvar::ResetToDefault(items_[selected_].cvar);
     restart_needed_ = true;
   }
@@ -97,7 +176,7 @@ void QuickMenu::OnDraw(ImGuiIO& io) {
   }
 
   // Centered panel sized for a TV at 10 feet.
-  ImVec2 size(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.7f);
+  ImVec2 size(io.DisplaySize.x * 0.55f, io.DisplaySize.y * 0.85f);
   ImGui::SetNextWindowPos(ImVec2(io.DisplaySize.x * 0.5f, io.DisplaySize.y * 0.5f),
                           ImGuiCond_Always, ImVec2(0.5f, 0.5f));
   ImGui::SetNextWindowSize(size, ImGuiCond_Always);

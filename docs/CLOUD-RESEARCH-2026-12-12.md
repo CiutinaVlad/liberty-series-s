@@ -43,6 +43,16 @@ Middle ground later: 1.5x (1080p) needs fractional scaling (big job).
 
 ## 3. Running better: what to try, in order
 
+**Biggest likely win, found second pass:** upstream's GTA IV defaults are PC
+"enhanced" settings, far above what the 360 did (`gta4-recomp/src`):
+draw distance **3x**, shadow distance **2x**, point-shadow cache 4096x4096,
+reflections **1080p**, traffic and pedestrians **1.25x**. Unless native.toml
+overrides them, Series S is rendering a much heavier game than the 360 did.
+The quick menu now has a "Graphics preset" (Xbox 360 original / Balanced /
+Enhanced) plus each of these on its own. Test "Xbox 360 original" first.
+Also `gta4_frame_limit` (30/40/60/unlocked): a steady 30 or 40 feels better
+than swinging 40-50.
+
 Cheap toggles (one build, test each; all are in the quick menu or toml):
 1. `readback_memexport = false`. Default true makes the CPU wait for the GPU
    after shader memory writes, a classic stall. Watch for broken particles/
@@ -75,7 +85,8 @@ Bigger work:
 
 ## 4. Controller-friendly menu
 
-Drop-in code in `platform/uwp/quick_menu/` (syntax-checked against upstream
+Drop-in code in `platform/uwp/quick_menu/` (quick menu + performance overlay
+with FPS, frame time graph, CPU %, GPU ms / busy %), (syntax-checked against upstream
 headers, not built). One column, D-pad driven, curated settings, saves to a
 writable path, shows "restart needed". Wiring steps in its README.
 
