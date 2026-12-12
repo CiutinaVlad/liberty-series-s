@@ -85,6 +85,8 @@ QuickMenu::QuickMenu(rex::ui::ImGuiDrawer* drawer, std::filesystem::path save_pa
        {"On", "Off"}, "On = fewer hitches, objects may pop in for a frame."},
       {"GPU step timing (debug)", "lss_gpu_pass_timing", {"false", "true"}, {"Off", "On"},
        "Logs which rendering steps cost the most. Small GPU cost. Save + restart to apply."},
+      {"Stencil copy (test)", "lss_skip_stencil_transfer", {"false", "true"}, {"Exact", "Skip (faster)"},
+       "Test: skips 8 extra draws per depth buffer switch. Watch FPS and look for broken shadows/lights."},
       {"Copy path (test)", "direct_host_resolve", {"true", "false"}, {"Direct", "EDRAM dump"},
        "Test: how the game's ~30 copies per frame are done. Compare FPS/GPU % in the same spot."},
       {"Occlusion queries", "occlusion_query_enable", {"true", "false"},

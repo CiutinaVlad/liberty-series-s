@@ -1,18 +1,55 @@
 diff --git a/glue/rexglue-sdk-main/src/graphics/d3d12/render_target_cache.cpp b/glue/rexglue-sdk-main/src/graphics/d3d12/render_target_cache.cpp
-index 8e269c4..2c22451 100644
+index 8e269c4..1cce071 100644
 --- a/glue/rexglue-sdk-main/src/graphics/d3d12/render_target_cache.cpp
 +++ b/glue/rexglue-sdk-main/src/graphics/d3d12/render_target_cache.cpp
-@@ -1211,6 +1211,13 @@ bool D3D12RenderTargetCache::Resolve(const memory::Memory& memory, D3D12SharedMe
+@@ -47,6 +47,14 @@ REXCVAR_DEFINE_STRING(render_target_path_d3d12, "", "GPU/D3D12",
+     .lifecycle(rex::cvar::Lifecycle::kInitOnly);
+ 
+ REXCVAR_DEFINE_BOOL(native_stencil_value_output, true, "GPU", "Enable native stencil value output");
++// Liberty Series S: the Series S has no pixel-shader stencil reference, so every
++// depth transfer between render targets rewrites stencil with 8 extra full-size
++// draws (one per bit). Test switch: skip them (stencil keeps its old content).
++REXCVAR_DEFINE_BOOL(lss_skip_stencil_transfer, false, "GPU/D3D12",
++                    "Skip the per-bit stencil part of render target transfers (faster, may glitch)");
++namespace {
++uint64_t g_lss_transfer_draws[3];  // color/depth, stencil bits, stencil skipped
++}  // namespace
+ 
+ namespace rex::graphics::d3d12 {
+ 
+@@ -1211,6 +1219,16 @@ bool D3D12RenderTargetCache::Resolve(const memory::Memory& memory, D3D12SharedMe
            } else {
              ++direct_resolve_fallback_count_;
            }
 +          // Liberty Series S: how many resolves take the direct path vs the EDRAM
 +          // dump fallback (diagnostics for the resolve cost on the Series S).
 +          if (((direct_resolve_success_count_ + direct_resolve_fallback_count_) & 4095) == 0) {
-+            REXGPU_INFO("LSS_RESOLVE direct={} fallback={} scaled={}",
-+                        direct_resolve_success_count_, direct_resolve_fallback_count_,
-+                        draw_resolution_scaled);
++            REXGPU_INFO(
++                "LSS_RESOLVE direct={} fallback={} scaled={} | transfer draws: main={} "
++                "stencil_bit={} stencil_skipped={}",
++                direct_resolve_success_count_, direct_resolve_fallback_count_,
++                draw_resolution_scaled, g_lss_transfer_draws[0], g_lss_transfer_draws[1],
++                g_lss_transfer_draws[2]);
 +          }
          }
          if (!direct_resolved) {
            // Dump the current contents of the render targets owning the affected
+@@ -4288,6 +4306,10 @@ void D3D12RenderTargetCache::PerformTransfersAndResolveClears(
+       // Gather shader keys and sort to reduce pipeline state and binding
+       // switches. Also gather stencil rectangles to clear if needed.
+       bool need_stencil_bit_draws = dest_rt_key.is_depth && !use_stencil_reference_output_;
++      if (need_stencil_bit_draws && REXCVAR_GET(lss_skip_stencil_transfer)) {
++        need_stencil_bit_draws = false;
++        g_lss_transfer_draws[2] += current_transfers.size();
++      }
+       current_transfer_invocations_.clear();
+       current_transfer_invocations_.reserve(current_transfers.size()
+                                             << uint32_t(need_stencil_bit_draws));
+@@ -4705,6 +4727,7 @@ void D3D12RenderTargetCache::PerformTransfersAndResolveClears(
+           }
+           command_processor_.SetExternalPipeline(transfer_pipelines[j]);
+           command_list.D3DDrawInstanced(transfer_vertex_count, 1, 0, 0);
++          ++g_lss_transfer_draws[is_stencil_bit ? 1 : 0];
+         }
+       }
+     }
