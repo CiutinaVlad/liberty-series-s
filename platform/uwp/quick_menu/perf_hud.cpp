@@ -4,6 +4,8 @@
 #include <cstdio>
 
 #include <imgui.h>
+#include <rex/cvar.h>
+#include <rex/logging.h>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -100,12 +102,46 @@ void PerfHud::OnDraw(ImGuiIO& io) {
   if (QpcToMs(now - last_sample_qpc_) >= 500.0 && accum_frames_) {
     shown_ms_ = accum_ms_ / accum_frames_;
     shown_fps_ = 1000.0 / shown_ms_;
+#ifdef _WIN32
+    // Real game frames (guest presents) from the presenter; the host loop above runs
+    // at the display refresh and repeats frames when the game is slower.
+    static auto guest_frames = [] {
+      using Fn = uint64_t (*)();
+      Fn fn = reinterpret_cast<Fn>(GetProcAddress(GetModuleHandleW(nullptr), "LssGuestFrameCount"));
+      if (!fn) {
+        if (HMODULE m = GetModuleHandleW(L"rexruntime.dll")) {
+          fn = reinterpret_cast<Fn>(GetProcAddress(m, "LssGuestFrameCount"));
+        }
+      }
+      return fn;
+    }();
+    if (guest_frames) {
+      const uint64_t count = guest_frames();
+      const double elapsed_ms = QpcToMs(now - last_sample_qpc_);
+      if (last_guest_frames_ && count >= last_guest_frames_ && elapsed_ms > 0) {
+        shown_fps_ = double(count - last_guest_frames_) * 1000.0 / elapsed_ms;
+        shown_ms_ = shown_fps_ > 0 ? 1000.0 / shown_fps_ : 0;
+      }
+      last_guest_frames_ = count;
+    }
+#endif
     shown_worst_ms_ = worst_ms_;
     shown_gpu_ms_ = accum_gpu_frames_ ? accum_gpu_ms_ / accum_gpu_frames_ : -1;
     accum_ms_ = accum_gpu_ms_ = worst_ms_ = 0;
     accum_frames_ = accum_gpu_frames_ = 0;
     last_sample_qpc_ = now;
     SampleCpu();
+    // Every ~5 s: numbers + world settings in the log, to compare presets on the console.
+    if (++log_counter_ % 10 == 0) {
+      REXLOG_INFO("LSS_PERF fps={:.1f} gpu_ms={:.1f} cpu={:.0f}% draw_dist={} shadow_dist={} "
+                  "density={} reflections={} res_scale={}",
+                  shown_fps_, shown_gpu_ms_, shown_cpu_pct_,
+                  rex::cvar::GetFlagByName("gta4_draw_distance_scale"),
+                  rex::cvar::GetFlagByName("gta4_shadow_distance_scale"),
+                  rex::cvar::GetFlagByName("gta4_ped_density_scale"),
+                  rex::cvar::GetFlagByName("gta4_reflection_resolution"),
+                  rex::cvar::GetFlagByName("resolution_scale"));
+    }
   }
   if (mode <= 0) return;
 
@@ -128,14 +164,13 @@ void PerfHud::OnDraw(ImGuiIO& io) {
     else
       ImGui::TextDisabled("CPU --");
     ImGui::SameLine();
+    // GPU busy = GPU time per game frame / game frame time (both from real game frames).
     if (shown_gpu_ms_ >= 0 && shown_ms_ > 0)
-      ImGui::Text("  GPU %3.0f%%  (%.1f ms)", std::min(100.0, 100.0 * shown_gpu_ms_ / shown_ms_),
-                  shown_gpu_ms_);
+      ImGui::Text("  GPU %3.0f%%", std::min(100.0, 100.0 * shown_gpu_ms_ / shown_ms_));
     else
       ImGui::TextDisabled("  GPU --");
     ImGui::PlotLines("##ft", frame_ms_.data(), kHistory, idx_, nullptr, 0.0f, 50.0f,
                      ImVec2(220 * scale, 40 * scale));
-    ImGui::TextDisabled("graph 0-50 ms, 16.7 = 60 fps, 33.3 = 30 fps");
   }
   ImGui::End();
 }

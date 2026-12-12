@@ -62,7 +62,7 @@ index 51bb534..d4d79fe 100644
  }  // namespace ui
  }  // namespace rex
 diff --git a/glue/rexglue-sdk-main/src/ui/d3d12/d3d12_presenter.cpp b/glue/rexglue-sdk-main/src/ui/d3d12/d3d12_presenter.cpp
-index 033a3d2..43cac74 100644
+index 033a3d2..6eb528d 100644
 --- a/glue/rexglue-sdk-main/src/ui/d3d12/d3d12_presenter.cpp
 +++ b/glue/rexglue-sdk-main/src/ui/d3d12/d3d12_presenter.cpp
 @@ -9,6 +9,7 @@
@@ -73,7 +73,15 @@ index 033a3d2..43cac74 100644
  #include <algorithm>
  #include <climits>
  #include <cmath>
-@@ -199,6 +200,7 @@ Surface::TypeFlags D3D12Presenter::GetSupportedSurfaceTypes() const {
+@@ -16,6 +17,7 @@
+ #include <utility>
+ 
+ #include <rex/assert.h>
++#include <chrono>
+ #include <rex/cvar.h>
+ #include <rex/logging.h>
+ #include <rex/math.h>
+@@ -199,6 +201,7 @@ Surface::TypeFlags D3D12Presenter::GetSupportedSurfaceTypes() const {
  #if WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP | WINAPI_PARTITION_GAMES)
    types |= Surface::kTypeFlag_Win32Hwnd;
  #endif
@@ -81,7 +89,7 @@ index 033a3d2..43cac74 100644
    return types;
  }
  
-@@ -431,6 +433,16 @@ D3D12Presenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(Surface& new_sur
+@@ -431,6 +434,16 @@ D3D12Presenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(Surface& new_sur
          dxgi_factory->MakeWindowAssociation(surface_hwnd, DXGI_MWA_NO_ALT_ENTER);
        } break;
  #endif
@@ -98,7 +106,7 @@ index 033a3d2..43cac74 100644
        default:
          assert_unhandled_case(surface_type);
          REXLOG_ERROR(
-@@ -446,6 +458,8 @@ D3D12Presenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(Surface& new_sur
+@@ -446,6 +459,8 @@ D3D12Presenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(Surface& new_sur
      }
      // From now on, in case of any failure, DestroySwapChain must be called
      // before returning.
@@ -107,7 +115,31 @@ index 033a3d2..43cac74 100644
      paint_context_.swap_chain_width = new_swap_chain_width;
      paint_context_.swap_chain_height = new_swap_chain_height;
      paint_context_.swap_chain_allows_tearing =
-@@ -1161,6 +1175,14 @@ Presenter::PaintResult D3D12Presenter::PaintAndPresentImpl(bool execute_ui_drawe
+@@ -1155,12 +1170,36 @@ Presenter::PaintResult D3D12Presenter::PaintAndPresentImpl(bool execute_ui_drawe
+   // fullscreen is ever used in, the allow tearing flag must not be passed in
+   // fullscreen, but DXGI fullscreen is largely unneeded with the flip
+   // presentation model used in Direct3D 12).
++  // Liberty Series S: honor the vsync cvar (defined in rexgpu-xenos, so looked up by
++  // name). Upstream always presented with interval 0 + ALLOW_TEARING, which tears on
++  // the Series S even with V-Sync on. On: interval 1, no tearing. Off: upstream path.
++  static uint64_t lss_vsync_checked_ms = 0;
++  static bool lss_vsync = true;
++  {
++    const uint64_t now_ms = uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(
++                                         std::chrono::steady_clock::now().time_since_epoch())
++                                         .count());
++    if (now_ms - lss_vsync_checked_ms >= 500) {
++      lss_vsync_checked_ms = now_ms;
++      lss_vsync = rex::cvar::GetFlagByName("vsync") != "false";
++    }
++  }
+   HRESULT present_result = paint_context_.swap_chain->Present(
+-      0, DXGI_PRESENT_RESTART |
+-             (paint_context_.swap_chain_allows_tearing ? DXGI_PRESENT_ALLOW_TEARING : 0));
++      lss_vsync ? 1 : 0,
++      DXGI_PRESENT_RESTART | (!lss_vsync && paint_context_.swap_chain_allows_tearing
++                                  ? DXGI_PRESENT_ALLOW_TEARING
++                                  : 0));
    // Even if presentation has failed, work might have been enqueued anyway
    // internally before the failure according to Jesse Natalie from the DirectX
    // Discord server.
@@ -122,3 +154,13 @@ index 033a3d2..43cac74 100644
    if (SUCCEEDED(present_result)) AcceptPacedPublication(guest_output_properties.provenance.publication_serial);
    paint_context_.present_submission_tracker.NextSubmission();
    switch (present_result) {
+@@ -1185,6 +1224,9 @@ bool D3D12Presenter::InitializeSurfaceIndependent() {
+                                tearing_feature_data;
+     }
+   }
++  // Liberty Series S: host presents use sync interval 0; whether tearing (true
++  // V-Sync off) is possible depends on this.
++  REXLOG_INFO("D3D12Presenter: DXGI allow-tearing supported: {}", dxgi_supports_tearing_);
+ 
+   ID3D12Device* device = provider_.GetDevice();
+ 

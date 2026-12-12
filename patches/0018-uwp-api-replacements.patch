@@ -89,7 +89,7 @@ index a90b3e5..ed3977b 100644
  #endif
  }
 diff --git a/glue/rexglue-sdk-main/src/ui/presenter.cpp b/glue/rexglue-sdk-main/src/ui/presenter.cpp
-index c81f558..292af21 100644
+index c81f558..80007e9 100644
 --- a/glue/rexglue-sdk-main/src/ui/presenter.cpp
 +++ b/glue/rexglue-sdk-main/src/ui/presenter.cpp
 @@ -9,6 +9,8 @@
@@ -101,10 +101,33 @@ index c81f558..292af21 100644
  #include <algorithm>
  #include <chrono>
  #include <atomic>
-@@ -611,6 +613,30 @@ bool Presenter::RefreshGuestOutput(
+@@ -606,11 +608,53 @@ void Presenter::PaintFromUIThreadImpl(bool force_paint, bool display_opportunity
+   }
+ }
+ 
++}  // namespace ui
++}  // namespace rex
++
++// Liberty Series S: guest frames presented so far, for the perf HUD
++// (platform/uwp/quick_menu/perf_hud.cpp looks it up with GetProcAddress).
++namespace {
++std::atomic<uint64_t> g_lss_guest_frames{0};
++}  // namespace
++#if defined(_WIN32)
++extern "C" __declspec(dllexport) uint64_t LssGuestFrameCount() {
++  return g_lss_guest_frames.load(std::memory_order_relaxed);
++}
++#endif
++
++namespace rex {
++namespace ui {
++
+ bool Presenter::RefreshGuestOutput(
+     uint32_t frontbuffer_width, uint32_t frontbuffer_height, uint32_t display_aspect_ratio_x,
      uint32_t display_aspect_ratio_y,
      std::function<bool(GuestOutputRefreshContext& context)> refresher,
      GuestOutputProvenance provenance) {
++  g_lss_guest_frames.fetch_add(1, std::memory_order_relaxed);
 +  {
 +    // Liberty Series S: LSS_FPS_LOG=1 prints guest frames per second to stderr
 +    // every 2 s (the debug overlay has no stats provider in this app).
@@ -132,7 +155,7 @@ index c81f558..292af21 100644
    GuestOutputProperties& writable_properties =
        guest_output_properties_[guest_output_mailbox_writable_];
    writable_properties.frontbuffer_width = frontbuffer_width;
-@@ -1740,7 +1766,9 @@ void Presenter::UpdateSurfaceMonitorFromUIThread(bool old_monitor_potentially_di
+@@ -1740,7 +1784,9 @@ void Presenter::UpdateSurfaceMonitorFromUIThread(bool old_monitor_potentially_di
      // The HWND may be non-existent if the window has been closed and destroyed
      // (the HWND, not the rex::ui::Window) already.
      if (hwnd) {
@@ -142,7 +165,7 @@ index c81f558..292af21 100644
      }
    }
    if (old_monitor_potentially_disconnected || surface_win32_monitor_ != surface_new_win32_monitor) {
-@@ -1790,7 +1818,10 @@ bool Presenter::InSurfaceOnMonitorFromUIThread() const {
+@@ -1790,7 +1836,10 @@ bool Presenter::InSurfaceOnMonitorFromUIThread() const {
    if (!surface_) {
      return false;
    }

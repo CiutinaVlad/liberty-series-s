@@ -56,7 +56,7 @@ QuickMenu::QuickMenu(rex::ui::ImGuiDrawer* drawer, std::filesystem::path save_pa
   // Curated list. Values are what gets written to the cvar.
   items_ = {
       {"Performance overlay", "liberty_perf_hud", {"0", "1", "2"},
-       {"Off", "FPS", "FPS + CPU/GPU"}, "Top-right corner. Updates twice a second."},
+       {"Off", "FPS", "FPS + CPU/GPU"}, "Top-right corner. Also logged every 5 s (LSS_PERF)."},
       {"Render resolution", "resolution_scale", {"1", "2"},
        {"720p (1x)", "1440p (2x)"},
        "Image sharpness only, independent of World detail. Restart to apply. 2x is new in 0.2.39: try it."},
@@ -78,7 +78,7 @@ QuickMenu::QuickMenu(rex::ui::ImGuiDrawer* drawer, std::filesystem::path save_pa
       {"Texture filtering", "anisotropic_override", {"-1", "0", "2", "3", "4", "5"},
        {"Game default", "Off", "2x", "4x", "8x", "16x"}, "Anisotropic filtering."},
       {"V-Sync", "vsync", {"true", "false"}, {"On", "Off"},
-       "Off stalled the game in 0.2.37; leave on for now."},
+       "On: no tearing (waits for the TV refresh). Off: lower latency, may tear."},
       {"Anti-aliasing", "swap_post_effect", {"none", "fxaa", "fxaa_extreme"},
        {"Off", "FXAA", "FXAA extreme"}, "Cheap post AA."},
       {"Background shader compile", "async_shader_compilation", {"true", "false"},

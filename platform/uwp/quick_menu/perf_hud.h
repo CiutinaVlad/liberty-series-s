@@ -1,4 +1,4 @@
-// Series S performance HUD: FPS, frame time graph, CPU %, GPU time / busy %.
+// Series S performance HUD: game FPS, host frame time graph, CPU %, GPU time / busy %.
 //
 // Mode comes from cvar `liberty_perf_hud` (0 off, 1 FPS only, 2 full), which
 // the quick menu exposes as "Performance overlay". Hot reload, no restart.
@@ -43,6 +43,8 @@ class PerfHud : public rex::ui::ImGuiDialog {
   double shown_fps_ = 0, shown_ms_ = 0, shown_gpu_ms_ = -1, shown_cpu_pct_ = -1;
   uint64_t last_cpu_wall_ = 0, last_cpu_time_ = 0;
   uint64_t last_sample_qpc_ = 0;
+  uint64_t last_guest_frames_ = 0;
+  uint32_t log_counter_ = 0;
 };
 
 }  // namespace liberty::series_s
