@@ -258,7 +258,16 @@ struct View : winrt::implements<View, wac::IFrameworkViewSource, wac::IFramework
   void Initialize(const wac::CoreApplicationView&) {}
   void Load(const winrt::hstring&) {}
   void Uninitialize() {}
-  void SetWindow(const wuc::CoreWindow& window) { window_ = window; }
+  void SetWindow(const wuc::CoreWindow& window) {
+    window_ = window;
+    // Xbox: B is also the system "back" button. Left unhandled, the shell treats it as
+    // "leave the app" (Dev Home comes up and the title gets suspended/killed: the
+    // "B in the pause menu crashes" bug, no dump). The game reads B through XInput,
+    // so just mark the system request handled.
+    wuc::SystemNavigationManager::GetForCurrentView().BackRequested(
+        [](const winrt::Windows::Foundation::IInspectable&,
+           const wuc::BackRequestedEventArgs& args) { args.Handled(true); });
+  }
   void Run() {
     exit_code_ = RunWindowedAppOnCoreWindow(window_);
     wac::CoreApplication::Exit();
