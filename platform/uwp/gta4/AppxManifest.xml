@@ -8,7 +8,7 @@
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
   IgnorableNamespaces="uap mp rescap">
 
-  <Identity Name="LibertySeriesS.GTA4" Publisher="CN=LibertySeriesS-Dev" Version="0.2.42.0" ProcessorArchitecture="x64" />
+  <Identity Name="LibertySeriesS.GTA4" Publisher="CN=LibertySeriesS-Dev" Version="0.2.43.0" ProcessorArchitecture="x64" />
   <mp:PhoneIdentity PhoneProductId="9b1f0c3e-4a2d-4f6b-8e7c-1d2a3b4c5e60" PhonePublisherId="00000000-0000-0000-0000-000000000000" />
 
   <Properties>

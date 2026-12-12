@@ -62,7 +62,7 @@ index 51bb534..d4d79fe 100644
  }  // namespace ui
  }  // namespace rex
 diff --git a/glue/rexglue-sdk-main/src/ui/d3d12/d3d12_presenter.cpp b/glue/rexglue-sdk-main/src/ui/d3d12/d3d12_presenter.cpp
-index 033a3d2..6eb528d 100644
+index 033a3d2..7e81fcc 100644
 --- a/glue/rexglue-sdk-main/src/ui/d3d12/d3d12_presenter.cpp
 +++ b/glue/rexglue-sdk-main/src/ui/d3d12/d3d12_presenter.cpp
 @@ -9,6 +9,7 @@
@@ -115,13 +115,16 @@ index 033a3d2..6eb528d 100644
      paint_context_.swap_chain_width = new_swap_chain_width;
      paint_context_.swap_chain_height = new_swap_chain_height;
      paint_context_.swap_chain_allows_tearing =
-@@ -1155,12 +1170,36 @@ Presenter::PaintResult D3D12Presenter::PaintAndPresentImpl(bool execute_ui_drawe
+@@ -1155,12 +1170,39 @@ Presenter::PaintResult D3D12Presenter::PaintAndPresentImpl(bool execute_ui_drawe
    // fullscreen is ever used in, the allow tearing flag must not be passed in
    // fullscreen, but DXGI fullscreen is largely unneeded with the flip
    // presentation model used in Direct3D 12).
 +  // Liberty Series S: honor the vsync cvar (defined in rexgpu-xenos, so looked up by
 +  // name). Upstream always presented with interval 0 + ALLOW_TEARING, which tears on
-+  // the Series S even with V-Sync on. On: interval 1, no tearing. Off: upstream path.
++  // the Series S even with V-Sync on. On: interval 0 without ALLOW_TEARING (flip
++  // model shows the newest frame at the next vblank, never tears, never blocks; an
++  // interval of 1 blocked the queue and snapped the game to 20 fps in 0.2.42).
++  // Off: upstream path (tearing allowed).
 +  static uint64_t lss_vsync_checked_ms = 0;
 +  static bool lss_vsync = true;
 +  {
@@ -136,7 +139,7 @@ index 033a3d2..6eb528d 100644
    HRESULT present_result = paint_context_.swap_chain->Present(
 -      0, DXGI_PRESENT_RESTART |
 -             (paint_context_.swap_chain_allows_tearing ? DXGI_PRESENT_ALLOW_TEARING : 0));
-+      lss_vsync ? 1 : 0,
++      0,
 +      DXGI_PRESENT_RESTART | (!lss_vsync && paint_context_.swap_chain_allows_tearing
 +                                  ? DXGI_PRESENT_ALLOW_TEARING
 +                                  : 0));
@@ -154,7 +157,7 @@ index 033a3d2..6eb528d 100644
    if (SUCCEEDED(present_result)) AcceptPacedPublication(guest_output_properties.provenance.publication_serial);
    paint_context_.present_submission_tracker.NextSubmission();
    switch (present_result) {
-@@ -1185,6 +1224,9 @@ bool D3D12Presenter::InitializeSurfaceIndependent() {
+@@ -1185,6 +1227,9 @@ bool D3D12Presenter::InitializeSurfaceIndependent() {
                                 tearing_feature_data;
      }
    }
