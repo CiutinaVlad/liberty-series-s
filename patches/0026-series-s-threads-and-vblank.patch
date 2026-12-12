@@ -1,11 +1,54 @@
 diff --git a/glue/rexglue-sdk-main/src/graphics/command_processor.cpp b/glue/rexglue-sdk-main/src/graphics/command_processor.cpp
-index 80a8e5a..9e9eedb 100644
+index 80a8e5a..2e78a12 100644
 --- a/glue/rexglue-sdk-main/src/graphics/command_processor.cpp
 +++ b/glue/rexglue-sdk-main/src/graphics/command_processor.cpp
-@@ -37,7 +37,25 @@
+@@ -11,6 +11,7 @@
+ 
+ #include <algorithm>
+ #include <cinttypes>
++#include <chrono>
+ #include <cmath>
+ #include <cstring>
+ #include <string_view>
+@@ -37,7 +38,60 @@
  #include <rex/system/kernel_state.h>
  #include <rex/system/user_module.h>
  
++namespace {
++// Liberty Series S: GPU command thread load (LSS_CP log line every 5 s): time
++// executing the guest's command buffers (CPU work per draw included), the part of
++// it spent waiting for the guest in WAIT_REG_MEM, and the rest idle.
++uint64_t LssNowNs() {
++  return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
++                      std::chrono::steady_clock::now().time_since_epoch())
++                      .count());
++}
++struct LssCpLoad {
++  uint64_t window_start = 0, exec_ns = 0, regwait_ns = 0;
++};
++thread_local LssCpLoad g_lss_cp_load;
++struct LssRegWaitScope {
++  uint64_t start = LssNowNs();
++  ~LssRegWaitScope() { g_lss_cp_load.regwait_ns += LssNowNs() - start; }
++};
++void LssCpAccount(uint64_t exec_start) {
++  const uint64_t now = LssNowNs();
++  LssCpLoad& l = g_lss_cp_load;
++  l.exec_ns += now - exec_start;
++  if (!l.window_start) l.window_start = exec_start;
++  const uint64_t window = now - l.window_start;
++  if (window >= 5000000000ull) {
++    REXGPU_INFO("LSS_CP gpu command thread: executing {:.0f}% (of which waiting for the guest "
++                "{:.0f}%), idle {:.0f}%",
++                100.0 * double(l.exec_ns) / double(window),
++                100.0 * double(l.regwait_ns) / double(window),
++                100.0 * (1.0 - double(l.exec_ns) / double(window)));
++    l = LssCpLoad();
++    l.window_start = now;
++  }
++}
++}  // namespace
++
 +// Liberty Series S: V-Sync off by default on the Xbox (owner's choice; tearing
 +// allowed, lowest latency). The quick menu can turn it back on.
 +#if defined(LSS_UWP)
@@ -28,7 +71,7 @@ index 80a8e5a..9e9eedb 100644
  
  REXCVAR_DEFINE_BOOL(clear_memory_page_state, true, "GPU",
                      "Refresh page-valid state from GPU-written memory at frame end. "
-@@ -287,6 +305,11 @@ void CommandProcessor::SetDesiredSwapPostEffect(SwapPostEffect swap_post_effect)
+@@ -287,6 +341,11 @@ void CommandProcessor::SetDesiredSwapPostEffect(SwapPostEffect swap_post_effect)
  }
  
  void CommandProcessor::WorkerThreadMain() {
@@ -40,6 +83,24 @@ index 80a8e5a..9e9eedb 100644
    if (!SetupContext()) {
      rex::FatalError("Unable to setup command processor internal state");
      return;
+@@ -328,7 +387,9 @@ void CommandProcessor::WorkerThreadMain() {
+     assert_true(read_ptr_index_ != write_ptr_index);
+ 
+     // Execute. Note that we handle wraparound transparently.
++    const uint64_t lss_exec_start = LssNowNs();
+     read_ptr_index_ = ExecutePrimaryBuffer(read_ptr_index_, write_ptr_index);
++    LssCpAccount(lss_exec_start);
+ 
+     // TODO(benvanik): use reader->Read_update_freq_ and only issue after moving
+     //     that many indices.
+@@ -1269,6 +1330,7 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
+   bool is_memory = (wait_info & 0x10) != 0;
+ 
+   bool matched = false;
++  LssRegWaitScope lss_reg_wait_scope;
+   do {
+     uint32_t value = 0;
+     if (is_memory) {
 diff --git a/glue/rexglue-sdk-main/src/graphics/graphics_system.cpp b/glue/rexglue-sdk-main/src/graphics/graphics_system.cpp
 index 3877b1a..b67405f 100644
 --- a/glue/rexglue-sdk-main/src/graphics/graphics_system.cpp
