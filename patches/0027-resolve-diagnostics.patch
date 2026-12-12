@@ -1,8 +1,16 @@
 diff --git a/glue/rexglue-sdk-main/src/graphics/d3d12/render_target_cache.cpp b/glue/rexglue-sdk-main/src/graphics/d3d12/render_target_cache.cpp
-index 8e269c4..1cce071 100644
+index 8e269c4..f7bafdd 100644
 --- a/glue/rexglue-sdk-main/src/graphics/d3d12/render_target_cache.cpp
 +++ b/glue/rexglue-sdk-main/src/graphics/d3d12/render_target_cache.cpp
-@@ -47,6 +47,14 @@ REXCVAR_DEFINE_STRING(render_target_path_d3d12, "", "GPU/D3D12",
+@@ -12,6 +12,7 @@
+ #include "thirdparty/dxbc/DXBCChecksum.h"
+ 
+ #include <algorithm>
++#include <chrono>
+ #include <array>
+ #include <cstdint>
+ #include <cstring>
+@@ -47,6 +48,28 @@ REXCVAR_DEFINE_STRING(render_target_path_d3d12, "", "GPU/D3D12",
      .lifecycle(rex::cvar::Lifecycle::kInitOnly);
  
  REXCVAR_DEFINE_BOOL(native_stencil_value_output, true, "GPU", "Enable native stencil value output");
@@ -13,11 +21,83 @@ index 8e269c4..1cce071 100644
 +                    "Skip the per-bit stencil part of render target transfers (faster, may glitch)");
 +namespace {
 +uint64_t g_lss_transfer_draws[3];  // color/depth, stencil bits, stencil skipped
++// Transfer statistics (docs/RT-REWORK.md step 1): EDRAM tiles copied by ownership
++// transfers, split by whether the draw that caused them overwrites the whole
++// target without reading it (single rectangle, no blending, all channels, depth
++// not tested) - those copies are dead.
++bool g_lss_draw_is_single_rect = false;
++struct LssTransferStats {
++  uint64_t switches = 0, transfers = 0;
++  uint64_t tiles_dead_candidate = 0, tiles_other = 0;
++  uint64_t color_tiles = 0, depth_tiles = 0;
++  uint64_t last_log_ms = 0;
++} g_lss_transfer_stats;
 +}  // namespace
++void LssSetCurrentDrawIsSingleRect(bool is_single_rect) {
++  g_lss_draw_is_single_rect = is_single_rect;
++}
  
  namespace rex::graphics::d3d12 {
  
-@@ -1211,6 +1219,16 @@ bool D3D12RenderTargetCache::Resolve(const memory::Memory& memory, D3D12SharedMe
+@@ -1074,6 +1097,57 @@ bool D3D12RenderTargetCache::Update(bool is_rasterization_done,
+     case Path::kHostRenderTargets: {
+       RenderTarget* const* depth_and_color_render_targets =
+           last_update_accumulated_render_targets();
++      {
++        // Liberty Series S: transfer statistics (LSS_XFER log lines every 5 s).
++        const RegisterFile& regs = register_file();
++        const std::vector<Transfer>* transfers = last_update_transfers();
++        bool any = false;
++        for (uint32_t i = 0; i < 1 + xenos::kMaxColorRenderTargets; ++i) {
++          if (transfers[i].empty()) continue;
++          any = true;
++          bool dead;
++          if (i == 0) {
++            dead = g_lss_draw_is_single_rect && normalized_depth_control.z_write_enable &&
++                   (!normalized_depth_control.z_enable ||
++                    normalized_depth_control.zfunc == xenos::CompareFunction::kAlways) &&
++                   !normalized_depth_control.stencil_enable;
++          } else {
++            const uint32_t rt = i - 1;
++            const auto blend = regs.Get<reg::RB_BLENDCONTROL>(
++                reg::RB_BLENDCONTROL::rt_register_indices[rt]);
++            const bool no_blend = blend.color_srcblend == xenos::BlendFactor::kOne &&
++                                  blend.color_destblend == xenos::BlendFactor::kZero &&
++                                  blend.color_comb_fcn == xenos::BlendOp::kAdd &&
++                                  blend.alpha_srcblend == xenos::BlendFactor::kOne &&
++                                  blend.alpha_destblend == xenos::BlendFactor::kZero &&
++                                  blend.alpha_comb_fcn == xenos::BlendOp::kAdd;
++            dead = g_lss_draw_is_single_rect && no_blend &&
++                   ((normalized_color_mask >> (rt * 4)) & 0xF) == 0xF;
++          }
++          for (const Transfer& transfer : transfers[i]) {
++            const uint64_t tiles = transfer.end_tiles - transfer.start_tiles;
++            ++g_lss_transfer_stats.transfers;
++            (dead ? g_lss_transfer_stats.tiles_dead_candidate : g_lss_transfer_stats.tiles_other) +=
++                tiles;
++            (i == 0 ? g_lss_transfer_stats.depth_tiles : g_lss_transfer_stats.color_tiles) += tiles;
++          }
++        }
++        if (any) ++g_lss_transfer_stats.switches;
++        const uint64_t now_ms = uint64_t(std::chrono::duration_cast<std::chrono::milliseconds>(
++                                             std::chrono::steady_clock::now().time_since_epoch())
++                                             .count());
++        if (!g_lss_transfer_stats.last_log_ms) g_lss_transfer_stats.last_log_ms = now_ms;
++        if (now_ms - g_lss_transfer_stats.last_log_ms >= 5000) {
++          REXGPU_INFO(
++              "LSS_XFER 5s: switches_with_transfers={} transfers={} tiles: dead_candidate={} "
++              "other={} | color={} depth={}",
++              g_lss_transfer_stats.switches, g_lss_transfer_stats.transfers,
++              g_lss_transfer_stats.tiles_dead_candidate, g_lss_transfer_stats.tiles_other,
++              g_lss_transfer_stats.color_tiles, g_lss_transfer_stats.depth_tiles);
++          g_lss_transfer_stats = LssTransferStats();
++          g_lss_transfer_stats.last_log_ms = now_ms;
++        }
++      }
+       PerformTransfersAndResolveClears(1 + xenos::kMaxColorRenderTargets,
+                                        depth_and_color_render_targets, last_update_transfers());
+       SetCommandListRenderTargets(depth_and_color_render_targets);
+@@ -1211,6 +1285,16 @@ bool D3D12RenderTargetCache::Resolve(const memory::Memory& memory, D3D12SharedMe
            } else {
              ++direct_resolve_fallback_count_;
            }
@@ -34,7 +114,7 @@ index 8e269c4..1cce071 100644
          }
          if (!direct_resolved) {
            // Dump the current contents of the render targets owning the affected
-@@ -4288,6 +4306,10 @@ void D3D12RenderTargetCache::PerformTransfersAndResolveClears(
+@@ -4288,6 +4372,10 @@ void D3D12RenderTargetCache::PerformTransfersAndResolveClears(
        // Gather shader keys and sort to reduce pipeline state and binding
        // switches. Also gather stencil rectangles to clear if needed.
        bool need_stencil_bit_draws = dest_rt_key.is_depth && !use_stencil_reference_output_;
@@ -45,7 +125,7 @@ index 8e269c4..1cce071 100644
        current_transfer_invocations_.clear();
        current_transfer_invocations_.reserve(current_transfers.size()
                                              << uint32_t(need_stencil_bit_draws));
-@@ -4705,6 +4727,7 @@ void D3D12RenderTargetCache::PerformTransfersAndResolveClears(
+@@ -4705,6 +4793,7 @@ void D3D12RenderTargetCache::PerformTransfersAndResolveClears(
            }
            command_processor_.SetExternalPipeline(transfer_pipelines[j]);
            command_list.D3DDrawInstanced(transfer_vertex_count, 1, 0, 0);
