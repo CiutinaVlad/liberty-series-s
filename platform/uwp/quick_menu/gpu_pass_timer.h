@@ -19,7 +19,7 @@ namespace liberty::series_s {
 
 class GpuPassTimer {
  public:
-  static constexpr uint32_t kMaxMarks = 4096;  // per frame
+  static constexpr uint32_t kMaxMarks = 8192;  // per frame
   static constexpr uint32_t kSlots = 3;
 
   bool Init(ID3D12Device* device, ID3D12CommandQueue* queue) {
@@ -68,7 +68,8 @@ class GpuPassTimer {
     if (!open_) return;
     Slot& slot = slots_[current_];
     if (label == last_label_ && shader == last_shader_) return;
-    if (slot.labels.size() + 1 >= kMaxMarks) return;
+    // Keep the last slot for the end-of-frame mark.
+    if (slot.labels.size() + (label == kEndLabel ? 1 : 2) > kMaxMarks) return;
     if (isolate_) {
       D3D12_RESOURCE_BARRIER barriers[2] = {};
       barriers[0].Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
@@ -188,6 +189,11 @@ class GpuPassTimer {
   // Render-target cache Update() when the render targets change: EDRAM ownership
   // transfers, loads and stores between render targets.
   static constexpr uint64_t kTransferLabel = 5;
+  // Inside a render target switch (render_target_cache.cpp, profiler hook).
+  static constexpr uint64_t kXferBarrierLabel = 6;
+  static constexpr uint64_t kXferDrawLabel = 7;
+  static constexpr uint64_t kXferStencilBitsLabel = 8;
+  static constexpr uint64_t kXferStencilClearLabel = 9;
 
  private:
   static std::string Describe(uint64_t key) {
@@ -195,6 +201,10 @@ class GpuPassTimer {
     if (key == kResolveLabel) return "resolve/copy";
     if (key == kOtherLabel) return "frame start/other";
     if (key == kTransferLabel) return "render target switch (EDRAM transfers)";
+    if (key == kXferBarrierLabel) return "  switch: barriers/state transitions";
+    if (key == kXferDrawLabel) return "  switch: transfer copy draws";
+    if (key == kXferStencilBitsLabel) return "  switch: stencil bit draws";
+    if (key == kXferStencilClearLabel) return "  switch: stencil clears";
     if (!(key >> 63)) return "?";
     const uint32_t color_info = uint32_t(key >> 40) & 0xFFFFF;
     const uint32_t depth_info = uint32_t(key >> 24) & 0xFFFF;

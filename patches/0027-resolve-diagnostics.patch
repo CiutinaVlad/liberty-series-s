@@ -1,5 +1,5 @@
 diff --git a/glue/rexglue-sdk-main/src/graphics/d3d12/render_target_cache.cpp b/glue/rexglue-sdk-main/src/graphics/d3d12/render_target_cache.cpp
-index 8e269c4..aead72e 100644
+index 8e269c4..d6e5a36 100644
 --- a/glue/rexglue-sdk-main/src/graphics/d3d12/render_target_cache.cpp
 +++ b/glue/rexglue-sdk-main/src/graphics/d3d12/render_target_cache.cpp
 @@ -12,6 +12,7 @@
@@ -10,7 +10,7 @@ index 8e269c4..aead72e 100644
  #include <array>
  #include <cstdint>
  #include <cstring>
-@@ -47,6 +48,37 @@ REXCVAR_DEFINE_STRING(render_target_path_d3d12, "", "GPU/D3D12",
+@@ -47,6 +48,44 @@ REXCVAR_DEFINE_STRING(render_target_path_d3d12, "", "GPU/D3D12",
      .lifecycle(rex::cvar::Lifecycle::kInitOnly);
  
  REXCVAR_DEFINE_BOOL(native_stencil_value_output, true, "GPU", "Enable native stencil value output");
@@ -42,13 +42,20 @@ index 8e269c4..aead72e 100644
 +  uint64_t last_log_ms = 0;
 +} g_lss_transfer_stats;
 +}  // namespace
++// GPU profiler hook (set by the command processor): timestamp with a label.
++void (*g_lss_rt_mark_hook)(uint64_t label) = nullptr;
++namespace {
++inline void LssRtMark(uint64_t label) {
++  if (g_lss_rt_mark_hook) g_lss_rt_mark_hook(label);
++}
++}  // namespace
 +void LssSetCurrentDrawIsSingleRect(bool is_single_rect) {
 +  g_lss_draw_is_single_rect = is_single_rect;
 +}
  
  namespace rex::graphics::d3d12 {
  
-@@ -1074,6 +1106,76 @@ bool D3D12RenderTargetCache::Update(bool is_rasterization_done,
+@@ -1074,6 +1113,76 @@ bool D3D12RenderTargetCache::Update(bool is_rasterization_done,
      case Path::kHostRenderTargets: {
        RenderTarget* const* depth_and_color_render_targets =
            last_update_accumulated_render_targets();
@@ -125,7 +132,7 @@ index 8e269c4..aead72e 100644
        PerformTransfersAndResolveClears(1 + xenos::kMaxColorRenderTargets,
                                         depth_and_color_render_targets, last_update_transfers());
        SetCommandListRenderTargets(depth_and_color_render_targets);
-@@ -1211,6 +1313,16 @@ bool D3D12RenderTargetCache::Resolve(const memory::Memory& memory, D3D12SharedMe
+@@ -1211,6 +1320,16 @@ bool D3D12RenderTargetCache::Resolve(const memory::Memory& memory, D3D12SharedMe
            } else {
              ++direct_resolve_fallback_count_;
            }
@@ -142,7 +149,7 @@ index 8e269c4..aead72e 100644
          }
          if (!direct_resolved) {
            // Dump the current contents of the render targets owning the affected
-@@ -4288,6 +4400,10 @@ void D3D12RenderTargetCache::PerformTransfersAndResolveClears(
+@@ -4288,6 +4407,10 @@ void D3D12RenderTargetCache::PerformTransfersAndResolveClears(
        // Gather shader keys and sort to reduce pipeline state and binding
        // switches. Also gather stencil rectangles to clear if needed.
        bool need_stencil_bit_draws = dest_rt_key.is_depth && !use_stencil_reference_output_;
@@ -153,7 +160,27 @@ index 8e269c4..aead72e 100644
        current_transfer_invocations_.clear();
        current_transfer_invocations_.reserve(current_transfers.size()
                                              << uint32_t(need_stencil_bit_draws));
-@@ -4705,6 +4821,7 @@ void D3D12RenderTargetCache::PerformTransfersAndResolveClears(
+@@ -4369,7 +4492,9 @@ void D3D12RenderTargetCache::PerformTransfersAndResolveClears(
+       // to reduce context switches internally in the driver if clear causes
+       // them.
+       if (stencil_clear_rectangle_count) {
++        LssRtMark(6);
+         command_processor_.SubmitBarriers();
++        LssRtMark(9);
+         D3D12_RECT* stencil_clear_rect_write_ptr = command_list.ClearDepthStencilViewAllocatedRects(
+             dest_d3d12_rt.descriptor_draw().GetHandle(), D3D12_CLEAR_FLAG_STENCIL, 0.0f, 0,
+             stencil_clear_rectangle_count);
+@@ -4694,7 +4819,9 @@ void D3D12RenderTargetCache::PerformTransfersAndResolveClears(
+         }
+ 
+         // Draw the transfer rectangles.
++        LssRtMark(6);
+         command_processor_.SubmitBarriers();
++        LssRtMark(is_stencil_bit ? 8 : 7);
+         for (uint32_t j = 0; j <= uint32_t(is_stencil_bit) * 7; ++j) {
+           if (is_stencil_bit) {
+             uint32_t transfer_stencil_bit = uint32_t(1) << j;
+@@ -4705,6 +4832,7 @@ void D3D12RenderTargetCache::PerformTransfersAndResolveClears(
            }
            command_processor_.SetExternalPipeline(transfer_pipelines[j]);
            command_list.D3DDrawInstanced(transfer_vertex_count, 1, 0, 0);
