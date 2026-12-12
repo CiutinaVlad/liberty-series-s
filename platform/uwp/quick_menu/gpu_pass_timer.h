@@ -19,7 +19,7 @@ namespace liberty::series_s {
 
 class GpuPassTimer {
  public:
-  static constexpr uint32_t kMaxMarks = 768;  // per frame
+  static constexpr uint32_t kMaxMarks = 4096;  // per frame
   static constexpr uint32_t kSlots = 3;
 
   bool Init(ID3D12Device* device, ID3D12CommandQueue* queue) {
@@ -51,32 +51,44 @@ class GpuPassTimer {
     if (heap_) heap_->Release(), heap_ = nullptr;
   }
 
-  // At the start of a guest frame (before any draw of it).
-  void BeginFrame() {
+  // At the start of a guest frame (before any draw of it). isolate: drain the GPU
+  // before every timestamp so each interval is timed alone (profiler mode: slow,
+  // but the time lands on the step that did the work, not on whoever waits).
+  void BeginFrame(bool isolate = false) {
     open_ = heap_ && !slots_[current_].pending;  // ring full: skip this frame
     if (open_) slots_[current_].labels.clear();
     last_label_ = ~uint64_t(0);
+    last_shader_ = ~uint64_t(0);
+    isolate_ = isolate;
   }
   // Pass boundary: everything since the previous mark is attributed to `label`'s
   // predecessor; consecutive marks with the same label are merged.
   template <typename List>
-  void Mark(List& list, uint64_t label, uint32_t draws_hint = 0) {
+  void Mark(List& list, uint64_t label, uint64_t shader = 0) {
     if (!open_) return;
     Slot& slot = slots_[current_];
-    if (label == last_label_) {
-      if (!slot.labels.empty()) slot.labels.back().draws += draws_hint;
-      return;
-    }
+    if (label == last_label_ && shader == last_shader_) return;
     if (slot.labels.size() + 1 >= kMaxMarks) return;
+    if (isolate_) {
+      D3D12_RESOURCE_BARRIER barriers[2] = {};
+      barriers[0].Type = D3D12_RESOURCE_BARRIER_TYPE_UAV;
+      barriers[0].UAV.pResource = nullptr;
+      barriers[1].Type = D3D12_RESOURCE_BARRIER_TYPE_ALIASING;
+      barriers[1].Aliasing.pResourceBefore = nullptr;
+      barriers[1].Aliasing.pResourceAfter = nullptr;
+      list.D3DResourceBarrier(2, barriers);
+    }
     list.D3DEndQuery(heap_, D3D12_QUERY_TYPE_TIMESTAMP,
                      UINT(current_ * kMaxMarks + slot.labels.size()));
-    slot.labels.push_back({label, draws_hint});
+    slot.labels.push_back({label, shader, 0});
     last_label_ = label;
+    last_shader_ = shader;
   }
   bool IsNewLabel(uint64_t label) const { return open_ && label != last_label_; }
   void CountDraw() {
     if (open_ && !slots_[current_].labels.empty()) ++slots_[current_].labels.back().draws;
   }
+  bool isolating() const { return isolate_; }
   // At the end of a guest frame, in its last submission; fence_value is what the
   // processor Signals for that submission.
   template <typename List>
@@ -106,10 +118,17 @@ class GpuPassTimer {
         const uint64_t* t = static_cast<const uint64_t*>(p) + i * kMaxMarks;
         for (size_t k = 0; k + 1 < n; ++k) {
           if (t[k + 1] < t[k]) continue;
+          const double ms = double(t[k + 1] - t[k]) * ticks_to_ms_;
           Total& total = totals_[slot.labels[k].label];
-          total.ms += double(t[k + 1] - t[k]) * ticks_to_ms_;
+          total.ms += ms;
           total.draws += slot.labels[k].draws;
           ++total.count;
+          if (slot.labels[k].shader) {
+            Total& st = shader_totals_[slot.labels[k].shader];
+            st.ms += ms;
+            st.draws += slot.labels[k].draws;
+            st.pass = slot.labels[k].label;
+          }
         }
         if (n >= 2 && t[n - 1] > t[0]) frame_ms_ += double(t[n - 1] - t[0]) * ticks_to_ms_;
         D3D12_RANGE none = {0, 0};
@@ -136,6 +155,22 @@ class GpuPassTimer {
                     double(v.count) / frames_, double(v.draws) / frames_, Describe(key).c_str());
       out += line;
     }
+    std::vector<std::pair<uint64_t, Total>> shaders(shader_totals_.begin(), shader_totals_.end());
+    std::sort(shaders.begin(), shaders.end(),
+              [](const auto& a, const auto& b) { return a.second.ms > b.second.ms; });
+    std::snprintf(line, sizeof(line), "\nLSS_SHADER %zu pixel shaders (isolated=%d)",
+                  shaders.size(), int(isolate_));
+    out += line;
+    for (size_t k = 0; k < shaders.size() && k < 15; ++k) {
+      const Total& v = shaders[k].second;
+      std::snprintf(line, sizeof(line),
+                    "\nLSS_SHADER %5.2f ms/frame %4.1f%% draws=%.1f/frame ps=%016llX in %s",
+                    v.ms / frames_, 100.0 * v.ms / std::max(frame_ms_, 1e-6),
+                    double(v.draws) / frames_, (unsigned long long)shaders[k].first,
+                    Describe(v.pass).c_str());
+      out += line;
+    }
+    shader_totals_.clear();
     totals_.clear();
     frames_ = 0;
     frame_ms_ = 0;
@@ -171,6 +206,7 @@ class GpuPassTimer {
   }
   struct Label {
     uint64_t label;
+    uint64_t shader;
     uint32_t draws;
   };
   struct Slot {
@@ -182,8 +218,9 @@ class GpuPassTimer {
     double ms = 0;
     uint64_t draws = 0;
     uint64_t count = 0;
+    uint64_t pass = 0;
   };
-  static constexpr uint32_t kReportFrames = 300;
+  static constexpr uint32_t kReportFrames = 120;
   ID3D12QueryHeap* heap_ = nullptr;
   ID3D12Resource* readback_ = nullptr;
   double ticks_to_ms_ = 0;
@@ -192,6 +229,9 @@ class GpuPassTimer {
   bool open_ = false;
   uint64_t last_label_ = ~uint64_t(0);
   std::unordered_map<uint64_t, Total> totals_;
+  std::unordered_map<uint64_t, Total> shader_totals_;
+  uint64_t last_shader_ = ~uint64_t(0);
+  bool isolate_ = false;
   uint32_t frames_ = 0;
   double frame_ms_ = 0;
 };
