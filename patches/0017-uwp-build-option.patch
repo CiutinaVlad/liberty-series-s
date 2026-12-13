@@ -115,7 +115,7 @@ index b2b99ec..7edf2ef 100644
      const bool expose_sdl_gamepad_state = REXCVAR_GET(input_backend) == "sdl";
      auto sdl_driver = std::make_unique<sdl::SDLInputDriver>(nullptr, 0, expose_sdl_gamepad_state);
 diff --git a/glue/rexglue-sdk-main/src/ui/rex_app.cpp b/glue/rexglue-sdk-main/src/ui/rex_app.cpp
-index be7f1a7..9f66393 100644
+index be7f1a7..053bd33 100644
 --- a/glue/rexglue-sdk-main/src/ui/rex_app.cpp
 +++ b/glue/rexglue-sdk-main/src/ui/rex_app.cpp
 @@ -24,13 +24,20 @@
@@ -139,7 +139,19 @@ index be7f1a7..9f66393 100644
  #include <rex/input/input_system.h>
  #include <rex/input/input_trace.h>
  #include <rex/kernel/init.h>
-@@ -59,7 +66,11 @@ namespace rex {
+@@ -47,6 +54,11 @@
+ #include <imgui.h>
+ 
+ #include <algorithm>
++#include <vector>
++#include <chrono>
++#include <cstdio>
++#include <cstring>
++#include <thread>
+ #include <filesystem>
+ #include <string_view>
+ 
+@@ -59,7 +71,11 @@ namespace rex {
  
  // --- ReXApp ---
  
@@ -152,7 +164,7 @@ index be7f1a7..9f66393 100644
  
  ReXApp::ReXApp(ui::WindowedAppContext& ctx, std::string_view name, PPCImageInfo ppc_info,
                 std::string_view usage)
-@@ -292,8 +303,12 @@ bool ReXApp::ConstructRuntime(const PathConfig& paths) {
+@@ -292,8 +308,12 @@ bool ReXApp::ConstructRuntime(const PathConfig& paths) {
          const bool title_captured = capture->title.load(std::memory_order_acquire);
          const bool overlay_present = capture->overlay.load(std::memory_order_acquire);
          const bool imgui_captured = imgui_capture->load(std::memory_order_acquire);
@@ -167,7 +179,7 @@ index be7f1a7..9f66393 100644
          if (rex::input::IsInputTraceEnabled()) {
            const int32_t state = active ? 1 : 0;
            const int32_t previous =
-@@ -361,6 +376,8 @@ bool ReXApp::SetupPresentation() {
+@@ -361,6 +381,8 @@ bool ReXApp::SetupPresentation() {
    config_.gpu_plugin = REXCVAR_GET(gpu_plugin);
  #if REX_PLATFORM_MAC && !REX_PLATFORM_IOS
    config_.audio_factory = REX_AUDIO_BACKEND(rex::audio::coreaudio::CoreAudioAudioSystem);
@@ -176,7 +188,51 @@ index be7f1a7..9f66393 100644
  #else
    config_.audio_factory = REX_AUDIO_BACKEND(rex::audio::sdl::SDLAudioSystem);
  #endif
-@@ -470,6 +487,22 @@ void ReXApp::SetupOverlays(rex::ui::Presenter* presenter, rex::ui::ImmediateDraw
+@@ -416,6 +438,43 @@ bool ReXApp::SetupPresentation() {
+     // SDK mode: the emulated-Xenos presenter drives the overlays.
+     auto* presenter = graphics_system->presenter();
+     auto* provider = graphics_system->provider();
++    // Liberty Series S: LSS_CAPTURE_DIR saves the guest output as BMP every 20 s
++    // (from 60 s, 12 images) so the picture can be checked remotely with the TV off.
++    if (const char* capture_dir = std::getenv("LSS_CAPTURE_DIR")) {
++      std::thread([presenter, dir = std::string(capture_dir)] {
++        std::this_thread::sleep_for(std::chrono::seconds(60));
++        for (int n = 0; n < 12; ++n) {
++          ui::RawImage image;
++          if (presenter->CaptureGuestOutput(image) && image.width && image.height) {
++            const std::string path = dir + "\\cap_" + std::to_string(n) + ".bmp";
++            if (FILE* f = std::fopen(path.c_str(), "wb")) {
++              const uint32_t w = image.width, h = image.height, row = w * 4;
++              const uint32_t size = 54 + row * h;
++              uint8_t hdr[54] = {'B', 'M'};
++              auto put32 = [&](int o, uint32_t v) { std::memcpy(hdr + o, &v, 4); };
++              put32(2, size); put32(10, 54); put32(14, 40); put32(18, w);
++              put32(22, uint32_t(-int32_t(h)));  // top-down
++              hdr[26] = 1; hdr[28] = 32;
++              put32(34, row * h);
++              std::fwrite(hdr, 1, 54, f);
++              std::vector<uint8_t> line(row);
++              for (uint32_t y = 0; y < h; ++y) {
++                const uint8_t* src = image.data.data() + size_t(y) * image.stride;
++                for (uint32_t x = 0; x < w; ++x) {
++                  line[x * 4 + 0] = src[x * 4 + 2];
++                  line[x * 4 + 1] = src[x * 4 + 1];
++                  line[x * 4 + 2] = src[x * 4 + 0];
++                  line[x * 4 + 3] = 255;
++                }
++                std::fwrite(line.data(), 1, row, f);
++              }
++              std::fclose(f);
++            }
++          }
++          std::this_thread::sleep_for(std::chrono::seconds(20));
++        }
++      }).detach();
++    }
+     if (provider) {
+       immediate_drawer_ = provider->CreateImmediateDrawer();
+       if (immediate_drawer_) {
+@@ -470,6 +529,22 @@ void ReXApp::SetupOverlays(rex::ui::Presenter* presenter, rex::ui::ImmediateDraw
      }
      PublishInputOverlayState();
    });
@@ -199,7 +255,7 @@ index be7f1a7..9f66393 100644
    rex::ui::RegisterBind("bind_achievements", "F7", "Toggle achievements overlay", [this] {
      if (achievements_overlay_) {
        achievements_overlay_.reset();
-@@ -483,8 +516,11 @@ void ReXApp::SetupOverlays(rex::ui::Presenter* presenter, rex::ui::ImmediateDraw
+@@ -483,8 +558,11 @@ void ReXApp::SetupOverlays(rex::ui::Presenter* presenter, rex::ui::ImmediateDraw
  }
  
  void ReXApp::PublishInputOverlayState() {

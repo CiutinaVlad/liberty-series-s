@@ -175,6 +175,11 @@ void SetUpDiagnostics() {
     // guest hooks) cost CPU every frame and flood the log.
     _wputenv_s(L"REX_DIAGNOSTICS_CATEGORIES", L"logging");
     _wputenv_s(L"LSS_FPS_LOG", L"1");
+    {  // 0.2.62 test build: guest output captures for remote picture checks
+      const std::wstring cap = g_local_state + L"\\captures";
+      CreateDirectoryW(cap.c_str(), nullptr);
+      _wputenv_s(L"LSS_CAPTURE_DIR", cap.c_str());
+    }
     // 0.2.54 test: occlusion queries end the submission and wait for the GPU each time.
     _wputenv_s(L"REX_OCCLUSION_QUERY_ENABLE", L"false");
     // 0.2.55 test: drop render target transfers the next draw fully overwrites.
