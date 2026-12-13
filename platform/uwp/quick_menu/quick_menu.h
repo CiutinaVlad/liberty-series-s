@@ -10,6 +10,7 @@
 // passes the pad state each frame (from the same hook that already opens the
 // dev menu on View+Menu).
 #pragma once
+#include <chrono>
 #include <filesystem>
 #include <functional>
 #include <string>
@@ -60,6 +61,7 @@ class QuickMenu : public rex::ui::ImGuiDialog {
   int selected_ = 0;
   QuickMenuPad pad_, prev_;
   int repeat_frames_ = 0;
+  std::chrono::steady_clock::time_point repeat_next_{};
   std::string status_;
   bool restart_needed_ = false;
 };

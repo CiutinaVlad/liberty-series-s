@@ -43,7 +43,57 @@ namespace {
 // The data root's native.toml wins over environment cvars. A copy made for the laptop
 // (AF off, ROV) is replaced once with Xbox defaults; a file carrying the marker line, or
 // saved from the quick menu / F4 settings, is left alone.
-void WriteXboxConfig(const std::wstring& root) {
+// Vlad's request (0.2.64): always start on the "Xbox 360 original" world preset, even
+// when a saved native.toml says otherwise. Drops those keys from the file and writes the
+// 360 values at the top (flat TOML, no duplicate keys allowed).
+void ForceXbox360Preset(const std::wstring& path) {
+  static const char* const kKeys[][2] = {
+      {"gta4_draw_distance_scale", "1.0"},     {"gta4_shadow_distance_scale", "1.0"},
+      {"gta4_shadow_map_base_size", "256"},    {"gta4_reflection_resolution", "\"original\""},
+      {"gta4_force_highest_lod", "false"},     {"gta4_traffic_density_scale", "1.0"},
+      {"gta4_parked_car_density_scale", "1.0"}, {"gta4_ped_density_scale", "1.0"},
+      {"gta4_scenario_ped_density_scale", "1.0"}};
+  std::string text;
+  if (FILE* in = _wfopen(path.c_str(), L"rb")) {
+    char buf[4096];
+    size_t n;
+    while ((n = std::fread(buf, 1, sizeof(buf), in)) > 0) text.append(buf, n);
+    std::fclose(in);
+  }
+  std::string kept, head;
+  size_t pos = 0;
+  while (pos < text.size()) {
+    size_t end = text.find('\n', pos);
+    if (end == std::string::npos) end = text.size();
+    std::string line = text.substr(pos, end - pos);
+    pos = end + 1;
+    bool drop = false;
+    for (const auto& kv : kKeys) {
+      const size_t len = std::strlen(kv[0]);
+      if (line.compare(0, len, kv[0]) == 0 &&
+          (line.size() == len || line[len] == ' ' || line[len] == '=')) {
+        drop = true;
+        break;
+      }
+    }
+    if (!drop) kept += line + "\n";
+  }
+  // Keep a leading marker comment first so the boot code still recognises the file.
+  size_t first_end = kept.find('\n');
+  if (kept.compare(0, 2, "# ") == 0 && first_end != std::string::npos) {
+    head = kept.substr(0, first_end + 1);
+    kept = kept.substr(first_end + 1);
+  }
+  std::string preset = "# Xbox 360 world preset, forced at every start (Liberty Series S).\n";
+  for (const auto& kv : kKeys) preset += std::string(kv[0]) + " = " + kv[1] + "\n";
+  if (FILE* out = _wfopen(path.c_str(), L"wb")) {
+    const std::string all = head + preset + kept;
+    std::fwrite(all.data(), 1, all.size(), out);
+    std::fclose(out);
+  }
+}
+
+void WriteXboxConfigFile(const std::wstring& root) {
   const std::wstring path = root + L"\\native.toml";
   if (FILE* in = _wfopen(path.c_str(), L"rb")) {
     char buffer[4096] = {};
@@ -64,6 +114,11 @@ void WriteXboxConfig(const std::wstring& root) {
         out);
     std::fclose(out);
   }
+}
+
+void WriteXboxConfig(const std::wstring& root) {
+  WriteXboxConfigFile(root);
+  ForceXbox360Preset(root + L"\\native.toml");
 }
 
 void SelectDataRoot() {
@@ -175,13 +230,7 @@ void SetUpDiagnostics() {
     // guest hooks) cost CPU every frame and flood the log.
     _wputenv_s(L"REX_DIAGNOSTICS_CATEGORIES", L"logging");
     _wputenv_s(L"LSS_FPS_LOG", L"1");
-    {  // 0.2.62 test build: guest output captures for remote picture checks
-      const std::wstring cap = g_local_state + L"\\captures";
-      CreateDirectoryW(cap.c_str(), nullptr);
-      _wputenv_s(L"LSS_CAPTURE_DIR", cap.c_str());
-    }
-    // 0.2.54 test: occlusion queries end the submission and wait for the GPU each time.
-    _wputenv_s(L"REX_OCCLUSION_QUERY_ENABLE", L"false");
+    // 0.2.63: occlusion queries back on, answered from the previous frame (lss_async_occlusion).
     // 0.2.55 test: drop render target transfers the next draw fully overwrites.
     _wputenv_s(L"REX_LSS_SKIP_DEAD_TRANSFERS", L"true");
 

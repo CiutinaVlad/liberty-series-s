@@ -1,3 +1,4 @@
+#include <chrono>
 #include "quick_menu.h"
 
 #include <algorithm>
@@ -171,9 +172,19 @@ void QuickMenu::OnDraw(ImGuiIO& io) {
   if (items_.empty()) return;
 
   // Edge-triggered buttons; Up/Down/Left/Right auto-repeat when held.
+  // Time-based repeat (0.2.64): 0.45 s delay, then every 0.15 s, whatever the frame rate.
   bool held_dir = pad_.up || pad_.down || pad_.left || pad_.right;
-  bool repeat = held_dir && ++repeat_frames_ > 20 && (repeat_frames_ % 6 == 0);
-  if (!held_dir) repeat_frames_ = 0;
+  const auto now_tp = std::chrono::steady_clock::now();
+  bool repeat = false;
+  if (!held_dir) {
+    repeat_frames_ = 0;
+  } else if (repeat_frames_ == 0) {
+    repeat_frames_ = 1;
+    repeat_next_ = now_tp + std::chrono::milliseconds(450);
+  } else if (now_tp >= repeat_next_) {
+    repeat = true;
+    repeat_next_ = now_tp + std::chrono::milliseconds(150);
+  }
   bool up = Pressed(pad_.up, prev_.up) || (pad_.up && repeat);
   bool down = Pressed(pad_.down, prev_.down) || (pad_.down && repeat);
   bool left = Pressed(pad_.left, prev_.left) || (pad_.left && repeat);

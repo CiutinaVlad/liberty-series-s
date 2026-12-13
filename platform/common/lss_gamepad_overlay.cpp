@@ -7,6 +7,7 @@
 #include <xinput.h>
 
 #include <atomic>
+#include <cstring>
 #include <chrono>
 #include <memory>
 #include <thread>
@@ -200,15 +201,24 @@ void StartGamepadOverlayToggle(rex::ui::WindowedAppContext& app_context, Gamepad
         combo_start = {};
         combo_fired = false;
       }
-      if (s->menu_open.load(std::memory_order_acquire)) {
-        // Every tick (not only on change): the menu auto-repeats held directions.
-        const QuickMenuPad menu_pad = combo ? QuickMenuPad{} : ToMenuPad(pad);
+      static QuickMenuPad last_menu_pad{};
+      static bool last_menu_pad_valid = false;
+      if (!s->menu_open.load(std::memory_order_acquire)) last_menu_pad_valid = false;
+      const QuickMenuPad menu_pad_now = combo ? QuickMenuPad{} : ToMenuPad(pad);
+      const bool menu_pad_changed =
+          !last_menu_pad_valid || std::memcmp(&menu_pad_now, &last_menu_pad, sizeof(menu_pad_now)) != 0;
+      if (s->menu_open.load(std::memory_order_acquire) && menu_pad_changed) {
+        // Only on change (0.2.64): posting every 16 ms queued up behind slow frames and
+        // replayed late ("D-pad goes haywire"). Held directions repeat in the menu itself.
+        last_menu_pad = menu_pad_now;
+        last_menu_pad_valid = true;
+        const QuickMenuPad menu_pad = menu_pad_now;
         s->app_context->CallInUIThread([s, menu_pad] {
           if (g_state != s || !s->menu) return;
           s->menu->SetPad(menu_pad);
           SyncHud(*s);  // "Performance overlay" changes apply live
         });
-      } else if (connected &&
+      } else if (!s->menu_open.load(std::memory_order_acquire) && connected &&
                  (pad.buttons != prev.buttons || pad.lx != prev.lx || pad.ly != prev.ly)) {
         const PadState now = pad, before = prev;
         s->app_context->CallInUIThread([s, now, before] {

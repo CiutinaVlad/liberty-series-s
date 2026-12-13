@@ -89,3 +89,17 @@ Measured remotely (Device Portal launch, TV off), intro cutscene, gta4.log
   -> histogram of guest function addresses) to find what to hook or skip.
 - Pause-menu Back crash: Device Portal crash dumps enabled for 0.2.61.0; read the dump
   with scripts/dump_info.py after the next crash.
+
+## 0.2.63.0 - occlusion queries back on, answered from the previous frame (no stall)
+- Streets: main pass ~4,300 draws (0.2.61: ~5,500), 22-30 fps, GPU ~36 ms, GPU command
+  thread 100% busy. Stable. Outdoors is limited by GPU and per-draw CPU cost together.
+
+## 0.2.64.0 - quick menu D-pad fix + forced Xbox 360 preset (installed)
+- D-pad: the poller posted the pad state to the UI thread every 16 ms; behind slow
+  frames those calls queued up and replayed late ("goes haywire"). Now posted only on
+  change, and held directions repeat on a timer (0.45 s, then every 0.15 s).
+- 360 preset: native.toml is rewritten at boot with the 360 world values, and the config
+  loads, but LSS_PERF still reports draw distance 3.0 / density 1.25 / reflections 1080p
+  (the upstream defaults). Something applies those after the config - most likely the
+  in-game options hook (gta4_frontend_hooks, SetConfigPath). Next: set the 360 values
+  after that point (or in the frontend hook) and log them.
