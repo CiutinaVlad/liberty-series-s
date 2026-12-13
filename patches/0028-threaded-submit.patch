@@ -1,0 +1,256 @@
+diff --git a/glue/rexglue-sdk-main/include/rex/graphics/d3d12/deferred_command_list.h b/glue/rexglue-sdk-main/include/rex/graphics/d3d12/deferred_command_list.h
+index 7f1eb7f..0b4edd7 100644
+--- a/glue/rexglue-sdk-main/include/rex/graphics/d3d12/deferred_command_list.h
++++ b/glue/rexglue-sdk-main/include/rex/graphics/d3d12/deferred_command_list.h
+@@ -12,7 +12,11 @@
+ #pragma once
+ 
+ #include <algorithm>
++#include <atomic>
++#include <condition_variable>
+ #include <cstdint>
++#include <mutex>
++#include <thread>
+ #include <cstring>
+ #include <vector>
+ 
+@@ -32,9 +36,24 @@ class DeferredCommandList {
+   DeferredCommandList(const D3D12CommandProcessor& command_processor,
+                       size_t initial_size_bytes = 1_MiB);
+ 
++  ~DeferredCommandList();
++
+   void Reset();
+   void Execute(ID3D12GraphicsCommandList* command_list, ID3D12GraphicsCommandList1* command_list_1);
+ 
++  // Liberty Series S: threaded submit. While streaming, a worker thread replays
++  // the commands into the real (already reset) command list as they are
++  // recorded, instead of all of them in Execute at the end of the submission.
++  // Begin right after Reset; EndStreaming replays the rest and returns the
++  // nanoseconds the caller waited for the worker. Execute must not be called
++  // for a streamed submission.
++  void BeginStreaming(ID3D12GraphicsCommandList* command_list,
++                      ID3D12GraphicsCommandList1* command_list_1);
++  uint64_t EndStreaming();
++  bool streaming() const { return streaming_; }
++  // Worker time spent replaying (ns), reset on read.
++  uint64_t TakeStreamBusyNs() { return stream_busy_ns_.exchange(0, std::memory_order_relaxed); }
++
+   D3D12_RECT* ClearDepthStencilViewAllocatedRects(D3D12_CPU_DESCRIPTOR_HANDLE depth_stencil_view,
+                                                   D3D12_CLEAR_FLAGS clear_flags, FLOAT depth,
+                                                   UINT8 stencil, UINT num_rects) {
+@@ -640,10 +659,33 @@ class DeferredCommandList {
+ 
+   void* WriteCommand(Command command, size_t arguments_size_bytes);
+ 
++  static void ExecuteRange(const D3D12CommandProcessor& command_processor, const uintmax_t* stream,
++                           size_t stream_remaining, ID3D12GraphicsCommandList* command_list,
++                           ID3D12GraphicsCommandList1* command_list_1,
++                           ID3D12PipelineState*& current_pipeline_state);
++  void Publish(size_t end_elements);
++  void StreamWorkerMain();
++
+   const D3D12CommandProcessor& command_processor_;
+ 
+   // uintmax_t to ensure uint64_t and pointer alignment of all structures.
+   std::vector<uintmax_t> command_stream_;
++
++  // Threaded submit state (see BeginStreaming).
++  bool streaming_ = false;
++  size_t stream_last_published_ = 0;
++  std::atomic<size_t> stream_published_{0};
++  std::atomic<size_t> stream_consumed_{0};
++  std::atomic<const uintmax_t*> stream_data_{nullptr};
++  ID3D12GraphicsCommandList* stream_command_list_ = nullptr;
++  ID3D12GraphicsCommandList1* stream_command_list_1_ = nullptr;
++  ID3D12PipelineState* stream_pipeline_state_ = nullptr;
++  std::atomic<uint64_t> stream_busy_ns_{0};
++  std::atomic<bool> stream_sleeping_{false};
++  std::atomic<bool> stream_exit_{false};
++  std::mutex stream_mutex_;
++  std::condition_variable stream_cv_;
++  std::thread stream_thread_;
+ };
+ 
+ }  // namespace rex::graphics::d3d12
+diff --git a/glue/rexglue-sdk-main/src/graphics/d3d12/deferred_command_list.cpp b/glue/rexglue-sdk-main/src/graphics/d3d12/deferred_command_list.cpp
+index e6d6277..12ea7d1 100644
+--- a/glue/rexglue-sdk-main/src/graphics/d3d12/deferred_command_list.cpp
++++ b/glue/rexglue-sdk-main/src/graphics/d3d12/deferred_command_list.cpp
+@@ -9,6 +9,9 @@
+  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
+  */
+ 
++#include <chrono>
++#include <immintrin.h>
++
+ #include <rex/assert.h>
+ #include <rex/dbg.h>
+ #include <rex/graphics/d3d12/command_processor.h>
+@@ -24,18 +27,124 @@ DeferredCommandList::DeferredCommandList(const D3D12CommandProcessor& command_pr
+   command_stream_.reserve(initial_size / sizeof(uintmax_t));
+ }
+ 
++DeferredCommandList::~DeferredCommandList() {
++  if (stream_thread_.joinable()) {
++    stream_exit_.store(true, std::memory_order_seq_cst);
++    stream_cv_.notify_one();
++    stream_thread_.join();
++  }
++}
++
+ void DeferredCommandList::Reset() {
++  assert_false(streaming_);
+   command_stream_.clear();
+ }
+ 
++namespace {
++inline uint64_t StreamNowNs() {
++  return uint64_t(std::chrono::duration_cast<std::chrono::nanoseconds>(
++                      std::chrono::steady_clock::now().time_since_epoch())
++                      .count());
++}
++// Publish to the worker once at least this much is recorded (in uintmax_t).
++constexpr size_t kStreamPublishGranularity = 96;
++}  // namespace
++
++void DeferredCommandList::BeginStreaming(ID3D12GraphicsCommandList* command_list,
++                                         ID3D12GraphicsCommandList1* command_list_1) {
++  assert_false(streaming_);
++  if (!stream_thread_.joinable()) {
++    stream_thread_ = std::thread(&DeferredCommandList::StreamWorkerMain, this);
++  }
++  // The worker is idle here (published == consumed), so plain stores are fine;
++  // they become visible to it with the first release store of stream_published_.
++  stream_command_list_ = command_list;
++  stream_command_list_1_ = command_list_1;
++  stream_pipeline_state_ = nullptr;
++  size_t start = command_stream_.size();
++  stream_data_.store(command_stream_.data(), std::memory_order_relaxed);
++  stream_consumed_.store(start, std::memory_order_relaxed);
++  stream_published_.store(start, std::memory_order_seq_cst);
++  stream_last_published_ = start;
++  streaming_ = true;
++}
++
++void DeferredCommandList::Publish(size_t end_elements) {
++  stream_last_published_ = end_elements;
++  stream_published_.store(end_elements, std::memory_order_seq_cst);
++  if (stream_sleeping_.load(std::memory_order_seq_cst)) {
++    stream_cv_.notify_one();
++  }
++}
++
++uint64_t DeferredCommandList::EndStreaming() {
++  assert_true(streaming_);
++  size_t end = command_stream_.size();
++  Publish(end);
++  uint64_t wait_start = StreamNowNs();
++  uint32_t spins = 0;
++  while (stream_consumed_.load(std::memory_order_acquire) != end) {
++    if (++spins < 256) {
++      _mm_pause();
++    } else {
++      std::this_thread::yield();
++    }
++  }
++  streaming_ = false;
++  return StreamNowNs() - wait_start;
++}
++
++void DeferredCommandList::StreamWorkerMain() {
++  uint32_t idle_spins = 0;
++  for (;;) {
++    size_t consumed = stream_consumed_.load(std::memory_order_relaxed);
++    size_t published = stream_published_.load(std::memory_order_acquire);
++    if (published != consumed) {
++      uint64_t start = StreamNowNs();
++      const uintmax_t* data = stream_data_.load(std::memory_order_acquire);
++      ExecuteRange(command_processor_, data + consumed, published - consumed,
++                   stream_command_list_, stream_command_list_1_, stream_pipeline_state_);
++      stream_busy_ns_.fetch_add(StreamNowNs() - start, std::memory_order_relaxed);
++      stream_consumed_.store(published, std::memory_order_release);
++      idle_spins = 0;
++      continue;
++    }
++    if (stream_exit_.load(std::memory_order_acquire)) {
++      return;
++    }
++    if (++idle_spins < 2048) {
++      _mm_pause();
++      continue;
++    }
++    idle_spins = 0;
++    std::unique_lock<std::mutex> lock(stream_mutex_);
++    stream_sleeping_.store(true, std::memory_order_seq_cst);
++    if (stream_published_.load(std::memory_order_seq_cst) ==
++            stream_consumed_.load(std::memory_order_relaxed) &&
++        !stream_exit_.load(std::memory_order_seq_cst)) {
++      // Timed, so a missed notification costs at most a millisecond.
++      stream_cv_.wait_for(lock, std::chrono::milliseconds(1));
++    }
++    stream_sleeping_.store(false, std::memory_order_relaxed);
++  }
++}
++
+ void DeferredCommandList::Execute(ID3D12GraphicsCommandList* command_list,
+                                   ID3D12GraphicsCommandList1* command_list_1) {
++  assert_false(streaming_);
++  ID3D12PipelineState* current_pipeline_state = nullptr;
++  ExecuteRange(command_processor_, command_stream_.data(), command_stream_.size(), command_list,
++               command_list_1, current_pipeline_state);
++}
++
++void DeferredCommandList::ExecuteRange(const D3D12CommandProcessor& command_processor,
++                                       const uintmax_t* stream, size_t stream_remaining,
++                                       ID3D12GraphicsCommandList* command_list,
++                                       ID3D12GraphicsCommandList1* command_list_1,
++                                       ID3D12PipelineState*& current_pipeline_state) {
+ #if XE_GPU_FINE_GRAINED_DRAW_SCOPES
+   SCOPE_profile_cpu_f("gpu");
+ #endif  // XE_GPU_FINE_GRAINED_DRAW_SCOPES
+-  const uintmax_t* stream = command_stream_.data();
+-  size_t stream_remaining = command_stream_.size();
+-  ID3D12PipelineState* current_pipeline_state = nullptr;
+   while (stream_remaining != 0) {
+     const CommandHeader& header = *reinterpret_cast<const CommandHeader*>(stream);
+     stream += kCommandHeaderSizeElements;
+@@ -238,7 +347,7 @@ void DeferredCommandList::Execute(ID3D12GraphicsCommandList* command_list,
+       } break;
+       case Command::kSetPipelineStateHandle: {
+         current_pipeline_state =
+-            command_processor_.GetD3D12PipelineByHandle(*reinterpret_cast<void* const*>(stream));
++            command_processor.GetD3D12PipelineByHandle(*reinterpret_cast<void* const*>(stream));
+         if (current_pipeline_state) {
+           command_list->SetPipelineState(current_pipeline_state);
+         }
+@@ -281,7 +390,28 @@ void* DeferredCommandList::WriteCommand(Command command, size_t arguments_size_b
+   size_t arguments_size_elements =
+       (arguments_size_bytes + sizeof(uintmax_t) - 1) / sizeof(uintmax_t);
+   size_t offset = command_stream_.size();
+-  command_stream_.resize(offset + kCommandHeaderSizeElements + arguments_size_elements);
++  size_t new_size = offset + kCommandHeaderSizeElements + arguments_size_elements;
++  if (streaming_) {
++    // Everything before this command is complete (callers fill a command's
++    // arguments before recording the next one), so the worker may take it.
++    if (new_size > command_stream_.capacity()) {
++      // The buffer is about to move: let the worker finish what it may read.
++      Publish(offset);
++      uint32_t spins = 0;
++      while (stream_consumed_.load(std::memory_order_acquire) != offset) {
++        if (++spins < 256) {
++          _mm_pause();
++        } else {
++          std::this_thread::yield();
++        }
++      }
++      command_stream_.reserve(std::max(new_size, command_stream_.capacity() * 2));
++      stream_data_.store(command_stream_.data(), std::memory_order_release);
++    } else if (offset - stream_last_published_ >= kStreamPublishGranularity) {
++      Publish(offset);
++    }
++  }
++  command_stream_.resize(new_size);
+   CommandHeader& header = *reinterpret_cast<CommandHeader*>(command_stream_.data() + offset);
+   header.command = command;
+   header.arguments_size_elements = uint32_t(arguments_size_elements);

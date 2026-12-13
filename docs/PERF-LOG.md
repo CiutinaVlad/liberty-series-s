@@ -1,0 +1,52 @@
+# Xbox performance log (Series S, Dev Mode)
+
+One entry per Xbox-tested build: what changed, how it was measured, numbers.
+Measured remotely (Device Portal launch, TV off), intro cutscene, gta4.log
+`LSS_FPS` (2 s windows) and `LSS_SUBMIT`/`LSS_CP` lines.
+
+## 0.2.52.0 - multithreaded GPU submit A/B
+- Change: D3D12 command list recorded on a worker thread (`lss_threaded_submit`,
+  quick menu "Multithreaded GPU submit (test)"); this build flips it every 30 s
+  (`LSS_AB_SUBMIT`) so one unattended run gives both sides.
+- Result: (pending)
+- Result: crashes in the driver (access violation in umd12ddi on the worker thread)
+  ~15 s after switching on; the command list replay it moves is only ~2% of a core.
+  Dropped (switch stays Off).
+
+## 0.2.53.0 - draw CPU split
+- `LSS_DRAWCPU` now separates BeginSubmission. GPU command thread: executing 100%,
+  waiting for the GPU 78-80%; intro ~31 fps, ~43k draws/s.
+
+## 0.2.54.0 - host occlusion queries off (`occlusion_query_enable=false`)
+- Each GTA occlusion query ended the submission and waited for the GPU to drain.
+- Result (same spot, ~5 min into the intro): **31 -> 41 fps (+32%)**, 43k -> 54k draws/s.
+  Queries now report "visible" (possible: light coronas through walls).
+- GPU frame 24.2 ms: stencil-bit transfer draws 13.1 ms (54%), transfer copy draws
+  2.8 ms, resolves 2.2 ms, main passes ~5 ms. GPU-bound now (CP waits 72%).
+
+## 0.2.55.0 - skip dead render target transfers (`lss_skip_dead_transfers=true`)
+- Transfers 34 -> 25 per frame, stencil-bit draws 13.1 -> 9.2 ms, transfer copies
+  2.8 -> 1.9 ms; GPU frame 24.2 -> 23.4 ms; intro 39-40 fps (scene-to-scene noise ~2 fps).
+
+## 0.2.56.0 - ceiling test: per-bit stencil transfers skipped (`lss_skip_stencil_transfer`, glitches)
+- GPU frame 23.4 -> 11.4 ms, GPU command thread idle 31%, **~53 fps**. The per-bit
+  stencil transfer draws (8 per depth transfer, Series S has no PS stencil reference)
+  are the single biggest GPU cost. Not shippable (stencil masks break).
+
+## 0.2.57.0 - copy only stencil bits that can be non-zero
+- Tracks the union of guest stencil write masks + stencil clear values; skips bit draws
+  outside it. GTA ends up at FF (because color->depth transfers were counted), so no
+  saving yet. Run reached gameplay (Roman's apartment): 51 fps, GPU 99%, CPU 31%.
+- 0.2.58.0: color->depth transfers copy all 8 bits locally instead of forcing the mask.
+
+## 0.2.58.0 - stencil mask from guest draws/clears only
+- `stencil_bits_used=FF` even without color sources: GTA writes or clears all 8 stencil
+  bits, so per-bit skipping cannot save anything. Stencil-bit draws stay ~9.2 ms/frame
+  (25 depth transfers x 8 draws). Stable, no crash; left installed.
+
+## Where the frame goes now (0.2.58.0, GPU-bound, GPU ~99%)
+- GPU frame ~19-23 ms: stencil-bit transfer draws ~9.2 ms (40-48%), transfer copies
+  ~1.9 ms, resolves ~2.2 ms, real scene passes ~6-8 ms.
+- Next real fix: fewer depth ownership transfers (RT-REWORK step 4: one host target
+  per EDRAM range when only the pitch differs) - each avoided depth transfer saves 8
+  full-rectangle draws. A cheaper per-bit draw is not possible without PS stencil ref.

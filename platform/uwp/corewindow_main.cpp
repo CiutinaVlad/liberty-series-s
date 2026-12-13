@@ -175,6 +175,12 @@ void SetUpDiagnostics() {
     // guest hooks) cost CPU every frame and flood the log.
     _wputenv_s(L"REX_DIAGNOSTICS_CATEGORIES", L"logging");
     _wputenv_s(L"LSS_FPS_LOG", L"1");
+    // 0.2.54 test: occlusion queries end the submission and wait for the GPU each time.
+    _wputenv_s(L"REX_OCCLUSION_QUERY_ENABLE", L"false");
+    // 0.2.55 test: drop render target transfers the next draw fully overwrites.
+    _wputenv_s(L"REX_LSS_SKIP_DEAD_TRANSFERS", L"true");
+
+
     // 2x internal resolution got the app killed at boot on the Series S (0.2.35.0): the
     // driver breaks on the tiled scaled-resolve buffer. Since 0.2.39.0 (patch 0025) that
     // memory is committed instead (~300 MB at 2x on the PC); integer scales only.

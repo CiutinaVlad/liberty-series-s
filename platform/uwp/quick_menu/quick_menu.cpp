@@ -89,6 +89,8 @@ QuickMenu::QuickMenu(rex::ui::ImGuiDrawer* drawer, std::filesystem::path save_pa
        "Test: skips 8 extra draws per depth buffer switch. Watch FPS and look for broken shadows/lights."},
       {"GPU profiler (slow!)", "lss_gpu_profile", {"false", "true"}, {"Off", "On"},
        "Measures every draw separately. The game gets very slow while On. Turn On ~30 s, then Off."},
+      {"Multithreaded GPU submit (test)", "lss_threaded_submit", {"false", "true"}, {"Off", "On"},
+       "Test: builds the D3D12 command list on a second thread. Compare FPS in the same spot."},
       {"Copy path (test)", "direct_host_resolve", {"true", "false"}, {"Direct", "EDRAM dump"},
        "Test: how the game's ~30 copies per frame are done. Compare FPS/GPU % in the same spot."},
       {"Occlusion queries", "occlusion_query_enable", {"true", "false"},

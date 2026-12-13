@@ -1,7 +1,7 @@
 # Liberty Series S: package the UWP build, install it on the Xbox (Dev Mode Device
 # Portal), launch it, optionally wait and pull LocalState\gta4.log back.
 # Usage: xbox_deploy.ps1 [-Xbox 192.168.1.73] [-NoPackage] [-WaitSeconds 120]
-param([string]$Xbox = "192.168.1.73", [switch]$NoPackage, [int]$WaitSeconds = 0)
+param([string]$Xbox = "192.168.1.28", [switch]$NoPackage, [int]$WaitSeconds = 0)
 $ErrorActionPreference = "Stop"
 $root = Split-Path -Parent $PSScriptRoot
 $x = "https://${Xbox}:11443"
