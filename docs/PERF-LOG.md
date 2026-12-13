@@ -64,3 +64,13 @@ Measured remotely (Device Portal launch, TV off), intro cutscene, gta4.log
      removes the format round trips.
   3. Pitch-only aliasing (RT-REWORK step 4).
 - Installed: 0.2.59.0 (= 0.2.58.0 + this log), 39 fps at the measured spot, stable.
+
+## 0.2.60.0 - drop depth transfers whose next draw overwrites depth AND stencil
+- A draw with z ALWAYS + write and stencil ALWAYS/REPLACE (write mask FF) is a
+  depth+stencil "clear"; transfers into it were dropped entirely.
+- Depth transfers 25 -> 8 per frame, stencil-bit draws 9.2 -> 2.5 ms, GPU frame ~13 ms,
+  but DEVICE_RESET after ~2 min (newly created depth targets left uninitialized).
+
+## 0.2.61.0 - same rule, keep the depth copy, skip only the 8 stencil-bit draws
+- Stencil-bit draws 2.5 ms/frame (x8 transfers), GPU frame **13.6 ms** (was 19-23 ms),
+  **~52 fps** at the measured spot; 7+ min run, no device removal. Installed.

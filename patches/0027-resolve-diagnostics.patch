@@ -1,5 +1,5 @@
 diff --git a/glue/rexglue-sdk-main/src/graphics/d3d12/render_target_cache.cpp b/glue/rexglue-sdk-main/src/graphics/d3d12/render_target_cache.cpp
-index 8e269c4..2b276a3 100644
+index 8e269c4..a96ebbd 100644
 --- a/glue/rexglue-sdk-main/src/graphics/d3d12/render_target_cache.cpp
 +++ b/glue/rexglue-sdk-main/src/graphics/d3d12/render_target_cache.cpp
 @@ -11,7 +11,10 @@
@@ -13,7 +13,7 @@ index 8e269c4..2b276a3 100644
  #include <array>
  #include <cstdint>
  #include <cstring>
-@@ -47,8 +50,53 @@ REXCVAR_DEFINE_STRING(render_target_path_d3d12, "", "GPU/D3D12",
+@@ -47,8 +50,55 @@ REXCVAR_DEFINE_STRING(render_target_path_d3d12, "", "GPU/D3D12",
      .lifecycle(rex::cvar::Lifecycle::kInitOnly);
  
  REXCVAR_DEFINE_BOOL(native_stencil_value_output, true, "GPU", "Enable native stencil value output");
@@ -62,12 +62,14 @@ index 8e269c4..2b276a3 100644
 +// outside it, as those bits are zero everywhere. Color-to-stencil reinterpretation
 +// transfers always copy all 8. LSS_STENCIL_BITS_ALL keeps all 8 draws everywhere.
 +uint32_t g_lss_stencil_bits_used = 0;
++// Set by Update when the triggering draw overwrites all stencil bits (0.2.61).
++bool g_lss_skip_stencil_bits_next = false;
 +// Depth transfer pairs "source -> destination" (tiles, count), logged every 5 s.
 +std::unordered_map<std::string, std::pair<uint64_t, uint64_t>> g_lss_depth_pairs;
  
  // Generated with `xb buildshaders`.
  namespace shaders {
-@@ -1074,6 +1122,92 @@ bool D3D12RenderTargetCache::Update(bool is_rasterization_done,
+@@ -1074,8 +1124,112 @@ bool D3D12RenderTargetCache::Update(bool is_rasterization_done,
      case Path::kHostRenderTargets: {
        RenderTarget* const* depth_and_color_render_targets =
            last_update_accumulated_render_targets();
@@ -83,10 +85,27 @@ index 8e269c4..2b276a3 100644
 +          any = true;
 +          bool dead;
 +          if (i == 0) {
-+            dead = g_lss_draw_is_single_rect && normalized_depth_control.z_write_enable &&
-+                   (!normalized_depth_control.z_enable ||
-+                    normalized_depth_control.zfunc == xenos::CompareFunction::kAlways) &&
-+                   !normalized_depth_control.stencil_enable;
++            // A depth+stencil "clear" draw (z ALWAYS + write, stencil ALWAYS/REPLACE with
++            // all bits writable) also overwrites everything (0.2.60).
++            const auto& dc = normalized_depth_control;
++            const auto sref = regs.Get<reg::RB_STENCILREFMASK>();
++            const auto sref_bf = regs.Get<reg::RB_STENCILREFMASK>(XE_GPU_REG_RB_STENCILREFMASK_BF);
++            const bool stencil_overwritten =
++                !dc.stencil_enable ||
++                (dc.stencilfunc == xenos::CompareFunction::kAlways &&
++                 dc.stencilzpass == xenos::StencilOp::kReplace && sref.stencilwritemask == 0xFF &&
++                 (!dc.backface_enable ||
++                  (dc.stencilfunc_bf == xenos::CompareFunction::kAlways &&
++                   dc.stencilzpass_bf == xenos::StencilOp::kReplace &&
++                   sref_bf.stencilwritemask == 0xFF)));
++            const bool full_overwrite = g_lss_draw_is_single_rect && dc.z_write_enable &&
++                   (!dc.z_enable || dc.zfunc == xenos::CompareFunction::kAlways) &&
++                   stencil_overwritten;
++            // Dropping the whole transfer when the stencil is overwritten (0.2.60) left new
++            // depth targets uninitialized (DEVICE_RESET): keep the depth copy, which also
++            // initializes the target, and only skip its 8 stencil-bit draws.
++            dead = full_overwrite && !dc.stencil_enable;
++            g_lss_skip_stencil_bits_next = full_overwrite && dc.stencil_enable && skip_dead;
 +          } else {
 +            const uint32_t rt = i - 1;
 +            const auto blend = regs.Get<reg::RB_BLENDCONTROL>(
@@ -159,8 +178,11 @@ index 8e269c4..2b276a3 100644
 +      }
        PerformTransfersAndResolveClears(1 + xenos::kMaxColorRenderTargets,
                                         depth_and_color_render_targets, last_update_transfers());
++      g_lss_skip_stencil_bits_next = false;
        SetCommandListRenderTargets(depth_and_color_render_targets);
-@@ -1211,6 +1345,16 @@ bool D3D12RenderTargetCache::Resolve(const memory::Memory& memory, D3D12SharedMe
+     } break;
+     case Path::kPixelShaderInterlock: {
+@@ -1211,6 +1365,16 @@ bool D3D12RenderTargetCache::Resolve(const memory::Memory& memory, D3D12SharedMe
            } else {
              ++direct_resolve_fallback_count_;
            }
@@ -177,18 +199,19 @@ index 8e269c4..2b276a3 100644
          }
          if (!direct_resolved) {
            // Dump the current contents of the render targets owning the affected
-@@ -4288,6 +4432,10 @@ void D3D12RenderTargetCache::PerformTransfersAndResolveClears(
+@@ -4288,6 +4452,11 @@ void D3D12RenderTargetCache::PerformTransfersAndResolveClears(
        // Gather shader keys and sort to reduce pipeline state and binding
        // switches. Also gather stencil rectangles to clear if needed.
        bool need_stencil_bit_draws = dest_rt_key.is_depth && !use_stencil_reference_output_;
-+      if (need_stencil_bit_draws && REXCVAR_GET(lss_skip_stencil_transfer)) {
++      if (need_stencil_bit_draws && (REXCVAR_GET(lss_skip_stencil_transfer) ||
++                                     g_lss_skip_stencil_bits_next)) {
 +        need_stencil_bit_draws = false;
 +        g_lss_transfer_draws[2] += current_transfers.size();
 +      }
        current_transfer_invocations_.clear();
        current_transfer_invocations_.reserve(current_transfers.size()
                                              << uint32_t(need_stencil_bit_draws));
-@@ -4369,7 +4517,9 @@ void D3D12RenderTargetCache::PerformTransfersAndResolveClears(
+@@ -4369,7 +4538,9 @@ void D3D12RenderTargetCache::PerformTransfersAndResolveClears(
        // to reduce context switches internally in the driver if clear causes
        // them.
        if (stencil_clear_rectangle_count) {
@@ -198,7 +221,7 @@ index 8e269c4..2b276a3 100644
          D3D12_RECT* stencil_clear_rect_write_ptr = command_list.ClearDepthStencilViewAllocatedRects(
              dest_d3d12_rt.descriptor_draw().GetHandle(), D3D12_CLEAR_FLAG_STENCIL, 0.0f, 0,
              stencil_clear_rectangle_count);
-@@ -4694,10 +4844,20 @@ void D3D12RenderTargetCache::PerformTransfersAndResolveClears(
+@@ -4694,10 +4865,20 @@ void D3D12RenderTargetCache::PerformTransfersAndResolveClears(
          }
  
          // Draw the transfer rectangles.
@@ -219,7 +242,7 @@ index 8e269c4..2b276a3 100644
              command_list.D3DSetGraphicsRoot32BitConstants(
                  rex::bit_count(transfer_root_parameters_used &
                                 (kTransferUsedRootParameterStencilMaskConstantBit - 1)),
-@@ -4705,6 +4865,7 @@ void D3D12RenderTargetCache::PerformTransfersAndResolveClears(
+@@ -4705,6 +4886,7 @@ void D3D12RenderTargetCache::PerformTransfersAndResolveClears(
            }
            command_processor_.SetExternalPipeline(transfer_pipelines[j]);
            command_list.D3DDrawInstanced(transfer_vertex_count, 1, 0, 0);
@@ -227,7 +250,7 @@ index 8e269c4..2b276a3 100644
          }
        }
      }
-@@ -4713,6 +4874,7 @@ void D3D12RenderTargetCache::PerformTransfersAndResolveClears(
+@@ -4713,6 +4895,7 @@ void D3D12RenderTargetCache::PerformTransfersAndResolveClears(
      if (resolve_clear_needed) {
        uint64_t clear_value = render_target_resolve_clear_values[i];
        if (dest_rt_key.is_depth) {
