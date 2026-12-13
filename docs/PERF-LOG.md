@@ -50,3 +50,17 @@ Measured remotely (Device Portal launch, TV off), intro cutscene, gta4.log
 - Next real fix: fewer depth ownership transfers (RT-REWORK step 4: one host target
   per EDRAM range when only the pitch differs) - each avoided depth transfer saves 8
   full-rectangle draws. A cheaper per-bit draw is not possible without PS stencil ref.
+
+## 0.2.59.0 - which depth buffers get copied (`LSS_XFERPAIR`, top pairs per 5 s)
+- ~2 times per frame each, GTA moves the same EDRAM depth range between host targets
+  that differ only in **depth format** (kD24S8 <-> kD24FS8 at base 0, pitch 7-8 or 16)
+  or **MSAA** (4x -> 2x -> 1x at base 0 pitch 16), plus color (8_8_8_8) reinterpreted
+  as depth. Each of these depth transfers costs 8 stencil-bit draws on the Series S.
+- Fix candidates (ordered by payoff / risk):
+  1. Skip a transfer back when the intermediate owner never wrote depth/stencil (round
+     trips 4x -> 1x -> 4x for z-test-only passes): needs per-range write tracking in
+     the base render target cache.
+  2. One host resource for D24S8 and D24FS8 (convert depth in the shader, keep stencil):
+     removes the format round trips.
+  3. Pitch-only aliasing (RT-REWORK step 4).
+- Installed: 0.2.59.0 (= 0.2.58.0 + this log), 39 fps at the measured spot, stable.
