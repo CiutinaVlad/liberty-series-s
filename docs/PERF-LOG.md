@@ -74,3 +74,18 @@ Measured remotely (Device Portal launch, TV off), intro cutscene, gta4.log
 ## 0.2.61.0 - same rule, keep the depth copy, skip only the 8 stencil-bit draws
 - Stencil-bit draws 2.5 ms/frame (x8 transfers), GPU frame **13.6 ms** (was 19-23 ms),
   **~52 fps** at the measured spot; 7+ min run, no device removal. Installed.
+
+## Next: CPU side (plan, from the 0.2.61.0 log, no new build)
+- At 52-66 fps: GPU frame ~13.9 ms, total CPU 42% (of all cores), GPU command thread
+  busy 70% (13-23% of it waiting for the GPU) and idle 30%. So neither the GPU nor the
+  GPU command thread is saturated: the limit is a guest thread (most likely GTA's main /
+  render-submit thread) running the recompiled game code.
+- Quick menu values in this run are above stock: draw distance 3.0, pedestrian/traffic
+  density 1.25, reflections 1080p. Those raise both guest CPU and GPU work; test stock
+  values (1.0 / 1.0 / 720p) for headroom first - zero code, one run.
+- Diagnostic build next: per guest thread CPU time (QueryThreadCycleTime per XThread,
+  logged every 5 s with thread names) to name the bottleneck thread; then profile its
+  hot recompiled functions (sampling the thread's RIP with GetThreadContext every 1 ms
+  -> histogram of guest function addresses) to find what to hook or skip.
+- Pause-menu Back crash: Device Portal crash dumps enabled for 0.2.61.0; read the dump
+  with scripts/dump_info.py after the next crash.
